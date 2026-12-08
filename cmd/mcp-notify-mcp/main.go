@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"os"
 	"strings"
 	"time"
 
@@ -13,54 +14,39 @@ import (
 
 	"github.com/nirholas/mcp-notify/internal/config"
 	"github.com/nirholas/mcp-notify/internal/registry"
-	"github.com/nirholas/mcp-notify/pkg/types"
 )
 
 // Tool argument types
 type SearchServersArgs struct {
-	Query string `json:"query" jsonschema:"description=Search query to find MCP servers by name or description"`
-	Limit int    `json:"limit,omitempty" jsonschema:"description=Maximum number of results (default 20)"`
+	Query string `json:"query" jsonschema:"Text to look for in server names"`
+	Limit int    `json:"limit,omitempty" jsonschema:"Maximum number of results (default 20)"`
 }
 
 type GetServerArgs struct {
-	Name string `json:"name" jsonschema:"description=The exact name of the MCP server to get details for"`
+	Name string `json:"name" jsonschema:"The exact name of the MCP server to get details for"`
 }
 
 type ListCategoriesArgs struct{}
 
 type ListByTagArgs struct {
-	Tag   string `json:"tag" jsonschema:"description=Tag to filter servers by (e.g. database, ai, productivity)"`
-	Limit int    `json:"limit,omitempty" jsonschema:"description=Maximum number of results (default 20)"`
+	Tag   string `json:"tag" jsonschema:"Tag to filter servers by (e.g. database, ai, productivity)"`
+	Limit int    `json:"limit,omitempty" jsonschema:"Maximum number of results (default 20)"`
 }
 
 type GetStatsArgs struct{}
 
 var client *registry.Client
 
-func main() {
-	// Initialize registry client
-	cfg, err := config.Load()
-	if err != nil {
-		// Use defaults if no config
-		cfg = &config.Config{
-			Registry: config.RegistryConfig{
-				URL:     "https://api.mcpregistry.dev",
-				Timeout: 30 * time.Second,
-			},
-		}
-	}
-	client = registry.NewClient(cfg.Registry)
-
-	// Create MCP server
+// newServer builds the MCP server with its four registry tools.
+func newServer() *mcp.Server {
 	server := mcp.NewServer(&mcp.Implementation{
 		Name:    "mcp-notify",
 		Version: "1.0.0",
 	}, nil)
 
-	// Add tools
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "search_servers",
-		Description: "Search for MCP servers in the registry by name, description, or keywords. Use this to discover MCP servers that provide specific capabilities.",
+		Description: "Search the MCP Registry for servers whose name contains the query (for example weather or filesystem). Use this to discover MCP servers that provide specific capabilities.",
 	}, searchServers)
 
 	mcp.AddTool(server, &mcp.Tool{
@@ -70,7 +56,7 @@ func main() {
 
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "list_servers",
-		Description: "List all available MCP servers in the registry with basic information.",
+		Description: "List MCP servers from the registry with basic information.",
 	}, listServers)
 
 	mcp.AddTool(server, &mcp.Tool{
@@ -78,8 +64,47 @@ func main() {
 		Description: "Get statistics about the MCP Registry, including total server count and recent activity.",
 	}, getStats)
 
+	return server
+}
+
+// defaultRegistryURL is the official MCP Registry.
+const defaultRegistryURL = "https://registry.modelcontextprotocol.io"
+
+// registryConfig returns the registry client settings: the config file when it
+// loads, MCP_WATCH_REGISTRY_URL when set, and the official registry otherwise.
+// The environment variable works even when the full daemon config (which needs
+// a database) does not load.
+func registryConfig() config.RegistryConfig {
+	cfg := config.RegistryConfig{}
+	if loaded, err := config.Load(); err == nil {
+		cfg = loaded.Registry
+	}
+	if override := os.Getenv("MCP_WATCH_REGISTRY_URL"); override != "" {
+		cfg.URL = override
+	}
+	if cfg.URL == "" {
+		cfg.URL = defaultRegistryURL
+	}
+	if cfg.Timeout <= 0 {
+		cfg.Timeout = 30 * time.Second
+	}
+	if cfg.RetryAttempts <= 0 {
+		cfg.RetryAttempts = 2
+	}
+	if cfg.RetryDelay <= 0 {
+		cfg.RetryDelay = time.Second
+	}
+	if cfg.UserAgent == "" {
+		cfg.UserAgent = "mcp-notify-mcp"
+	}
+	return cfg
+}
+
+func main() {
+	client = registry.NewClient(registryConfig())
+
 	// Run the server on stdio
-	if err := server.Run(context.Background(), &mcp.StdioTransport{}); err != nil {
+	if err := newServer().Run(context.Background(), &mcp.StdioTransport{}); err != nil {
 		log.Fatalf("Server failed: %v", err)
 	}
 }
@@ -99,22 +124,9 @@ func searchServers(ctx context.Context, req *mcp.CallToolRequest, args SearchSer
 		limit = 20
 	}
 
-	servers, err := client.ListServers(ctx)
+	matches, err := client.SearchServers(ctx, args.Query, limit)
 	if err != nil {
-		return nil, nil, fmt.Errorf("failed to fetch servers: %w", err)
-	}
-
-	// Simple search - match query against name and description
-	query := strings.ToLower(args.Query)
-	var matches []types.Server
-	for _, s := range servers {
-		if strings.Contains(strings.ToLower(s.Name), query) ||
-			strings.Contains(strings.ToLower(s.Description), query) {
-			matches = append(matches, s)
-			if len(matches) >= limit {
-				break
-			}
-		}
+		return nil, nil, fmt.Errorf("failed to search servers: %w", err)
 	}
 
 	if len(matches) == 0 {
@@ -155,19 +167,9 @@ func getServer(ctx context.Context, req *mcp.CallToolRequest, args GetServerArgs
 		}, nil, nil
 	}
 
-	servers, err := client.ListServers(ctx)
+	found, err := client.GetServer(ctx, args.Name)
 	if err != nil {
-		return nil, nil, fmt.Errorf("failed to fetch servers: %w", err)
-	}
-
-	// Find exact match (case-insensitive)
-	var found *types.Server
-	nameLower := strings.ToLower(args.Name)
-	for _, s := range servers {
-		if strings.ToLower(s.Name) == nameLower {
-			found = &s
-			break
-		}
+		return nil, nil, fmt.Errorf("failed to fetch server: %w", err)
 	}
 
 	if found == nil {
@@ -202,7 +204,7 @@ func getServer(ctx context.Context, req *mcp.CallToolRequest, args GetServerArgs
 }
 
 type ListServersArgs struct {
-	Limit int `json:"limit,omitempty" jsonschema:"description=Maximum number of results (default 50)"`
+	Limit int `json:"limit,omitempty" jsonschema:"Maximum number of results (default 50)"`
 }
 
 func listServers(ctx context.Context, req *mcp.CallToolRequest, args ListServersArgs) (*mcp.CallToolResult, any, error) {
@@ -211,17 +213,13 @@ func listServers(ctx context.Context, req *mcp.CallToolRequest, args ListServers
 		limit = 50
 	}
 
-	servers, err := client.ListServers(ctx)
+	servers, err := client.ListServersUpTo(ctx, limit)
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to fetch servers: %w", err)
 	}
 
-	if len(servers) > limit {
-		servers = servers[:limit]
-	}
-
 	var sb strings.Builder
-	sb.WriteString(fmt.Sprintf("MCP Registry - %d servers (showing %d):\n\n", len(servers), len(servers)))
+	sb.WriteString(fmt.Sprintf("MCP Registry - showing %d servers:\n\n", len(servers)))
 
 	for _, s := range servers {
 		if s.Description != "" {
@@ -265,7 +263,7 @@ func getStats(ctx context.Context, req *mcp.CallToolRequest, args GetStatsArgs) 
 		"with_description": withDesc,
 		"with_repository":  withRepo,
 		"with_version":     withVersion,
-		"registry_url":     "https://mcpregistry.dev",
+		"registry_url":     client.BaseURL(),
 		"last_checked":     time.Now().UTC().Format(time.RFC3339),
 	}
 
