@@ -211,7 +211,7 @@ func (s *Sender) buildAdaptiveCard(change *types.Change) AdaptiveCard {
 	var actions []AdaptiveAction
 
 	// View in Registry
-	registryURL := fmt.Sprintf("https://registry.modelcontextprotocol.io/servers/%s", change.ServerName)
+	registryURL := types.RegistryServerURL(change.ServerName)
 	actions = append(actions, AdaptiveAction{
 		Type:  "Action.OpenUrl",
 		Title: "View in Registry",

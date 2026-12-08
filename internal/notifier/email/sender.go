@@ -312,7 +312,7 @@ func (s *Sender) buildEmailData(change *types.Change) EmailData {
 		ChangeTypeEmoji: emoji,
 		Version:         change.NewVersion,
 		PreviousVersion: change.PreviousVersion,
-		RegistryURL:     fmt.Sprintf("https://registry.modelcontextprotocol.io/servers/%s", change.ServerName),
+		RegistryURL:     types.RegistryServerURL(change.ServerName),
 		DetectedAt:      change.DetectedAt.Format("Jan 2, 2006 at 3:04 PM UTC"),
 	}
 

@@ -482,7 +482,7 @@ func (h *Handlers) buildFeed(r *http.Request) (*feeds.Feed, error) {
 
 		feed.Items = append(feed.Items, &feeds.Item{
 			Title:       title,
-			Link:        &feeds.Link{Href: fmt.Sprintf("https://registry.modelcontextprotocol.io/servers/%s", change.ServerName)},
+			Link:        &feeds.Link{Href: types.RegistryServerURL(change.ServerName)},
 			Description: description,
 			Id:          change.ID.String(),
 			Created:     change.DetectedAt,

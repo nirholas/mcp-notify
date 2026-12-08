@@ -201,7 +201,7 @@ func (s *Sender) buildMessage(change *types.Change) string {
 	}
 
 	// Registry link
-	registryURL := fmt.Sprintf("https://registry.modelcontextprotocol.io/servers/%s", change.ServerName)
+	registryURL := types.RegistryServerURL(change.ServerName)
 	sb.WriteString(fmt.Sprintf("[View in Registry](%s)\n", escapeMarkdownV2URL(registryURL)))
 
 	// Footer

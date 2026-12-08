@@ -169,7 +169,7 @@ func (s *Sender) buildPayload(change *types.Change) WebhookPayload {
 		Timestamp:   change.DetectedAt,
 		Server:      s.buildServerPayload(change),
 		Changes:     fieldChanges,
-		RegistryURL: fmt.Sprintf("https://registry.modelcontextprotocol.io/v0/servers/%s", change.ServerName),
+		RegistryURL: types.RegistryServerURL(change.ServerName),
 	}
 }
 

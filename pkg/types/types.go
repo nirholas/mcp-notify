@@ -3,6 +3,7 @@ package types
 
 import (
 	"encoding/json"
+	"net/url"
 	"time"
 
 	"github.com/google/uuid"
@@ -358,4 +359,14 @@ type StatsResponse struct {
 	TotalNotifications int       `json:"total_notifications"`
 	LastPollTime       time.Time `json:"last_poll_time"`
 	ServerCount        int       `json:"server_count"`
+}
+
+// RegistryBaseURL is the official MCP Registry.
+const RegistryBaseURL = "https://registry.modelcontextprotocol.io"
+
+// RegistryServerURL returns the registry URL that serves the latest version of
+// the named server. The name contains a slash, so it must be escaped into one
+// path segment: the unescaped form returns 404.
+func RegistryServerURL(name string) string {
+	return RegistryBaseURL + "/v0/servers/" + url.PathEscape(name) + "/versions/latest"
 }

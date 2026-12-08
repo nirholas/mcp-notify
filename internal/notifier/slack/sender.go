@@ -211,7 +211,7 @@ func (s *Sender) buildPayload(change *types.Change, channelOverride string) Slac
 	}
 
 	// Registry link
-	registryURL := fmt.Sprintf("https://registry.modelcontextprotocol.io/servers/%s", change.ServerName)
+	registryURL := types.RegistryServerURL(change.ServerName)
 	elements = append(elements, SlackElement{
 		Type: "button",
 		Text: &SlackText{

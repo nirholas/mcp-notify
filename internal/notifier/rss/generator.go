@@ -112,7 +112,7 @@ func (g *Generator) buildFeedItem(change types.Change) *feeds.Item {
 	content := g.buildItemContent(change)
 
 	// Registry URL
-	registryURL := fmt.Sprintf("https://registry.modelcontextprotocol.io/servers/%s", change.ServerName)
+	registryURL := types.RegistryServerURL(change.ServerName)
 
 	return &feeds.Item{
 		Id:          change.ID.String(),
@@ -176,7 +176,7 @@ func (g *Generator) buildItemContent(change types.Change) string {
 	}
 
 	// Links
-	registryURL := fmt.Sprintf("https://registry.modelcontextprotocol.io/servers/%s", change.ServerName)
+	registryURL := types.RegistryServerURL(change.ServerName)
 	html += fmt.Sprintf("<p><a href=\"%s\">View in Registry</a></p>", registryURL)
 
 	html += "</div>"
