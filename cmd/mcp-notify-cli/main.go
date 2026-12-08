@@ -18,11 +18,13 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/rs/zerolog"
 	"github.com/spf13/cobra"
 
 	"github.com/nirholas/mcp-notify/cmd/mcp-notify-cli/output"
 	"github.com/nirholas/mcp-notify/internal/config"
 	"github.com/nirholas/mcp-notify/internal/diff"
+	"github.com/nirholas/mcp-notify/internal/registry"
 	"github.com/nirholas/mcp-notify/pkg/types"
 )
 
@@ -66,13 +68,32 @@ Examples:
   mcp-notify-cli subscriptions list`,
 	Version: fmt.Sprintf("%s (commit: %s, built: %s)", Version, Commit, BuildDate),
 	PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
+		zerolog.SetGlobalLevel(zerolog.WarnLevel)
 		var err error
-		cliConfig, err = config.LoadCLIConfig()
+		cliConfig, err = loadCLIConfig()
 		if err != nil {
 			return fmt.Errorf("failed to load config: %w", err)
 		}
 		return nil
 	},
+}
+
+// cliConfigPath returns the config file in use: the --config flag when set,
+// otherwise $HOME/.mcp-notify/config.yaml.
+func cliConfigPath() (string, error) {
+	if cfgFile != "" {
+		return cfgFile, nil
+	}
+	return config.GetCLIConfigPath()
+}
+
+// loadCLIConfig loads the CLI configuration from cliConfigPath.
+func loadCLIConfig() (*config.CLIConfig, error) {
+	path, err := cliConfigPath()
+	if err != nil {
+		return nil, err
+	}
+	return config.LoadCLIConfigFrom(path)
 }
 
 func init() {
@@ -279,10 +300,11 @@ func fetchChangesFromAPI(since time.Time, namespace string, keywords []string, l
 }
 
 func fetchChangesFromRegistry(since time.Time, namespace string, keywords []string, limit int) ([]types.Change, error) {
-	// Fetch current registry state
-	servers, err := fetchServersFromRegistry()
+	// Ask the registry only for servers touched since the cutoff instead of
+	// downloading every server it has ever listed.
+	servers, err := newRegistryClient().GetServersUpdatedSince(context.Background(), since)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("failed to fetch from registry: %w", err)
 	}
 
 	// Create diff engine
@@ -348,44 +370,25 @@ func fetchChangesFromRegistry(since time.Time, namespace string, keywords []stri
 	return changes, nil
 }
 
+// newRegistryClient builds a registry client for the configured registry URL.
+func newRegistryClient() *registry.Client {
+	return registry.NewClient(config.RegistryConfig{
+		URL:           getRegistryURL(),
+		Timeout:       30 * time.Second,
+		RetryAttempts: 2,
+		RetryDelay:    time.Second,
+		UserAgent:     "mcp-notify-cli/" + Version,
+	})
+}
+
+// fetchServersFromRegistry returns the latest version of every server in the
+// registry, read through the same client the daemon and the MCP server use.
 func fetchServersFromRegistry() ([]types.Server, error) {
-	client := getAPIClient()
-	registryURL := getRegistryURL()
-
-	var allServers []types.Server
-	cursor := ""
-
-	for {
-		url := fmt.Sprintf("%s/v0/servers?limit=100", registryURL)
-		if cursor != "" {
-			url += "&cursor=" + cursor
-		}
-
-		resp, err := client.Get(url)
-		if err != nil {
-			return nil, fmt.Errorf("failed to fetch from registry: %w", err)
-		}
-		defer resp.Body.Close()
-
-		if resp.StatusCode != http.StatusOK {
-			body, _ := io.ReadAll(resp.Body)
-			return nil, fmt.Errorf("registry error: %s - %s", resp.Status, string(body))
-		}
-
-		var result types.ServerListResponse
-		if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
-			return nil, fmt.Errorf("failed to parse registry response: %w", err)
-		}
-
-		allServers = append(allServers, result.Servers...)
-
-		if result.NextCursor == "" {
-			break
-		}
-		cursor = result.NextCursor
+	servers, err := newRegistryClient().ListServers(context.Background())
+	if err != nil {
+		return nil, fmt.Errorf("failed to fetch from registry: %w", err)
 	}
-
-	return allServers, nil
+	return servers, nil
 }
 
 func matchesPattern(name, pattern string) bool {
@@ -1109,8 +1112,14 @@ Examples:
 }
 
 var (
-	serversLimit int
+	serversLimit       int
+	serversSearchLimit int
 )
+
+// searchRegistry asks the registry for servers whose name contains query.
+func searchRegistry(query string, limit int) ([]types.Server, error) {
+	return newRegistryClient().SearchServers(context.Background(), query, limit)
+}
 
 func init() {
 	serversCmd.AddCommand(serversListCmd)
@@ -1119,20 +1128,16 @@ func init() {
 	serversCmd.AddCommand(serversHistoryCmd)
 
 	serversListCmd.Flags().IntVar(&serversLimit, "limit", 50, "maximum number of servers to show")
+	serversSearchCmd.Flags().IntVar(&serversSearchLimit, "limit", 50, "maximum number of servers to show")
 }
 
 var serversListCmd = &cobra.Command{
 	Use:   "list",
 	Short: "List all servers",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		servers, err := fetchServersFromRegistry()
+		servers, err := newRegistryClient().ListServersUpTo(context.Background(), serversLimit)
 		if err != nil {
 			return fmt.Errorf("failed to list servers: %w", err)
-		}
-
-		// Apply limit
-		if serversLimit > 0 && len(servers) > serversLimit {
-			servers = servers[:serversLimit]
 		}
 
 		f := getFormatter()
@@ -1144,23 +1149,14 @@ var serversListCmd = &cobra.Command{
 
 var serversSearchCmd = &cobra.Command{
 	Use:   "search [query]",
-	Short: "Search servers",
+	Short: "Search servers by name",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		query := strings.ToLower(args[0])
+		query := args[0]
 
-		servers, err := fetchServersFromRegistry()
+		matched, err := searchRegistry(query, serversSearchLimit)
 		if err != nil {
-			return fmt.Errorf("failed to fetch servers: %w", err)
-		}
-
-		// Filter by query
-		var matched []types.Server
-		for _, server := range servers {
-			searchText := strings.ToLower(server.Name + " " + server.Description)
-			if strings.Contains(searchText, query) {
-				matched = append(matched, server)
-			}
+			return fmt.Errorf("failed to search servers: %w", err)
 		}
 
 		if len(matched) == 0 {
@@ -1182,20 +1178,10 @@ var serversShowCmd = &cobra.Command{
 	RunE: func(cmd *cobra.Command, args []string) error {
 		serverName := args[0]
 
-		servers, err := fetchServersFromRegistry()
+		found, err := newRegistryClient().GetServer(context.Background(), serverName)
 		if err != nil {
-			return fmt.Errorf("failed to fetch servers: %w", err)
+			return fmt.Errorf("failed to fetch server: %w", err)
 		}
-
-		// Find the server
-		var found *types.Server
-		for i := range servers {
-			if servers[i].Name == serverName {
-				found = &servers[i]
-				break
-			}
-		}
-
 		if found == nil {
 			return fmt.Errorf("server '%s' not found", serverName)
 		}
@@ -1396,7 +1382,7 @@ var configShowCmd = &cobra.Command{
 	Use:   "show",
 	Short: "Show current configuration",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		cfg, err := config.LoadCLIConfig()
+		cfg, err := loadCLIConfig()
 		if err != nil {
 			return err
 		}
@@ -1444,7 +1430,7 @@ var configSetCmd = &cobra.Command{
 		key := args[0]
 		value := args[1]
 
-		cfg, err := config.LoadCLIConfig()
+		cfg, err := loadCLIConfig()
 		if err != nil {
 			return err
 		}
@@ -1466,7 +1452,11 @@ var configSetCmd = &cobra.Command{
 			return fmt.Errorf("unknown config key: %s", key)
 		}
 
-		if err := config.SaveCLIConfig(cfg); err != nil {
+		path, err := cliConfigPath()
+		if err != nil {
+			return err
+		}
+		if err := config.SaveCLIConfigTo(cfg, path); err != nil {
 			return err
 		}
 
@@ -1479,7 +1469,7 @@ var configPathCmd = &cobra.Command{
 	Use:   "path",
 	Short: "Show config file path",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		path, err := config.GetCLIConfigPath()
+		path, err := cliConfigPath()
 		if err != nil {
 			return err
 		}

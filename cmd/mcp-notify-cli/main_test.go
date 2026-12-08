@@ -1,0 +1,96 @@
+package main
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/nirholas/mcp-notify/internal/config"
+)
+
+// registryBody has the shape of the live MCP Registry list response.
+const registryBody = `{
+  "servers": [
+    {
+      "server": {
+        "name": "io.example/weather",
+        "description": "Forecasts for any city.",
+        "version": "1.1.0",
+        "remotes": [{"type": "streamable-http", "url": "https://example.com/mcp"}]
+      },
+      "_meta": {"io.modelcontextprotocol.registry/official": {
+        "status": "active",
+        "publishedAt": "2026-11-26T09:35:04Z",
+        "updatedAt": "2026-11-30T02:53:33Z",
+        "isLatest": true
+      }}
+    }
+  ],
+  "metadata": {"count": 1}
+}`
+
+func registryServer(t *testing.T) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v0/servers" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(registryBody))
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func TestFetchServersFromRegistryReadsRegistryEnvelope(t *testing.T) {
+	srv := registryServer(t)
+	cliConfig = &config.CLIConfig{RegistryURL: srv.URL}
+	t.Cleanup(func() { cliConfig = nil })
+
+	servers, err := fetchServersFromRegistry()
+	require.NoError(t, err)
+
+	require.Len(t, servers, 1)
+	assert.Equal(t, "io.example/weather", servers[0].Name)
+	assert.Equal(t, "Forecasts for any city.", servers[0].Description)
+	assert.Equal(t, "1.1.0", getServerVersion(servers[0]))
+	assert.False(t, servers[0].UpdatedAt.IsZero())
+}
+
+func TestLoadConfigHonoursConfigFlag(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "custom.yaml")
+	require.NoError(t, os.WriteFile(path, []byte("registry_url: http://127.0.0.1:9\ndefault_output: json\n"), 0o600))
+
+	cfgFile = path
+	t.Cleanup(func() { cfgFile = "" })
+
+	cfg, err := loadCLIConfig()
+	require.NoError(t, err)
+	assert.Equal(t, "http://127.0.0.1:9", cfg.RegistryURL)
+	assert.Equal(t, "json", cfg.DefaultOutput)
+}
+
+func TestSearchServersUsesRegistrySideSearch(t *testing.T) {
+	var gotSearch string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotSearch = r.URL.Query().Get("search")
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(registryBody))
+	}))
+	t.Cleanup(srv.Close)
+	cliConfig = &config.CLIConfig{RegistryURL: srv.URL}
+	t.Cleanup(func() { cliConfig = nil })
+
+	servers, err := searchRegistry("weather", 10)
+	require.NoError(t, err)
+
+	assert.Equal(t, "weather", gotSearch, "the registry does the matching instead of the CLI downloading everything")
+	require.Len(t, servers, 1)
+	assert.Equal(t, "io.example/weather", servers[0].Name)
+}
