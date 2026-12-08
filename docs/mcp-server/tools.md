@@ -6,157 +6,83 @@ icon: material/tools
 
 # Tools Reference
 
-Complete reference for tools provided by the `mcp-notify-mcp` server.
+The `mcp-notify-mcp` server exposes four read-only tools. Every tool queries the
+official MCP Registry live and returns one text block. All of them return one entry
+per server (the latest published version).
 
 ## search_servers
 
-Search for MCP servers by name or description.
-
-### Parameters
+Search the registry for servers whose **name** contains the query. The registry does
+the matching, so a search returns in about a second.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `query` | string | ✅ | Search query (name or description) |
-| `limit` | integer | ❌ | Maximum results (default: 10) |
-
-### Example
+| `query` | string | yes | Text to look for in server names |
+| `limit` | integer | no | Maximum results (default 20) |
 
 ```json
-{
-  "name": "search_servers",
-  "arguments": {
-    "query": "database",
-    "limit": 5
-  }
-}
+{ "name": "search_servers", "arguments": { "query": "filesystem", "limit": 3 } }
 ```
 
-### Response
+Response (text):
 
-```json
-{
-  "servers": [
-    {
-      "name": "postgres",
-      "description": "PostgreSQL database integration",
-      "version": "1.0.0",
-      "repository_url": "https://github.com/..."
-    }
-  ],
-  "total": 5
-}
+```text
+Found 3 servers matching 'filesystem':
+
+**com.pulsemcp/remote-filesystem**
+  MCP server for remote filesystem operations on cloud storage (Google Cloud Storage).
+  Repository: https://github.com/pulsemcp/mcp-servers
+...
 ```
 
 ---
 
 ## get_server
 
-Get detailed information about a specific MCP server.
-
-### Parameters
+Get one server by its exact registry name (case sensitive, for example
+`ac.compare/air-conditioners`).
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `name` | string | ✅ | Server name |
-
-### Example
+| `name` | string | yes | Exact server name |
 
 ```json
-{
-  "name": "get_server",
-  "arguments": {
-    "name": "filesystem"
-  }
-}
+{ "name": "get_server", "arguments": { "name": "ac.compare/air-conditioners" } }
 ```
 
-### Response
+Response (text):
 
-```json
-{
-  "name": "filesystem",
-  "description": "Basic file system operations",
-  "version": "1.2.0",
-  "repository": {
-    "url": "https://github.com/modelcontextprotocol/servers",
-    "stars": 1234,
-    "forks": 56
-  },
-  "license": "MIT",
-  "links": {
-    "homepage": "https://...",
-    "documentation": "https://..."
-  }
-}
+```text
+# ac.compare/air-conditioners
+
+US space heaters, air purifiers, humidifiers, dehumidifiers and ACs in stock, with dated prices.
+
+**Version:** 1.1.0
 ```
+
+An unknown name returns `Server '<name>' not found in the registry`.
 
 ---
 
 ## list_servers
 
-List all servers in the MCP Registry.
-
-### Parameters
+List servers in registry order.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `limit` | integer | ❌ | Maximum results (default: 50) |
-| `offset` | integer | ❌ | Pagination offset (default: 0) |
-
-### Example
+| `limit` | integer | no | Maximum results (default 50) |
 
 ```json
-{
-  "name": "list_servers",
-  "arguments": {
-    "limit": 20,
-    "offset": 0
-  }
-}
-```
-
-### Response
-
-```json
-{
-  "servers": [...],
-  "total": 127,
-  "limit": 20,
-  "offset": 0
-}
+{ "name": "list_servers", "arguments": { "limit": 5 } }
 ```
 
 ---
 
 ## get_stats
 
-Get MCP Registry statistics.
+Count the servers in the registry and how many have a description, a repository and a
+version. This reads every page of the registry, so on the full registry it takes
+about a minute.
 
-### Parameters
-
-None.
-
-### Example
-
-```json
-{
-  "name": "get_stats",
-  "arguments": {}
-}
-```
-
-### Response
-
-```json
-{
-  "total_servers": 127,
-  "changes_today": 5,
-  "changes_this_week": 23,
-  "new_servers_this_week": 8,
-  "most_active_categories": [
-    "database",
-    "filesystem",
-    "api"
-  ]
-}
-```
+No parameters. Response (JSON text): `total_servers`, `with_description`,
+`with_repository`, `with_version`, `registry_url`, `last_checked`.

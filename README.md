@@ -110,6 +110,39 @@ MCP Notify monitors the [official MCP Registry](https://registry.modelcontextpro
 
 ## 🚀 Quick Start
 
+### Try It in 30 Seconds (no database)
+
+You need Go 1.26+. This talks straight to the official MCP Registry:
+
+```bash
+go install github.com/nirholas/mcp-notify/cmd/mcp-notify-cli@latest
+
+# Servers published or updated in the last 6 hours
+mcp-notify-cli changes --since 6h --limit 10
+
+# Find and inspect servers
+mcp-notify-cli servers search filesystem --limit 5
+mcp-notify-cli servers show ac.compare/air-conditioners
+```
+
+Runnable examples live in [`examples/`](examples): [`recent-servers`](examples/recent-servers)
+(`go run ./examples/recent-servers --since 3h`) and [`webhook-receiver`](examples/webhook-receiver)
+(verifies the HMAC signature on mcp-notify webhooks). The step-by-step tutorial is
+[Try it without a database](docs/getting-started/try-it-without-a-database.md).
+
+### Use It From an AI Assistant (MCP server)
+
+`mcp-notify-mcp` exposes `search_servers`, `get_server`, `list_servers` and `get_stats` over stdio:
+
+```bash
+go install github.com/nirholas/mcp-notify/cmd/mcp-notify-mcp@latest
+```
+
+```json
+{ "mcpServers": { "mcp-notify": { "command": "mcp-notify-mcp" } } }
+```
+
+
 ### Self-Hosted with Docker
 
 ```bash

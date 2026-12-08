@@ -190,21 +190,23 @@ mcp-notify-cli subscriptions delete sub_xyz789 --force  # No confirmation
 
 ```bash
 mcp-notify-cli servers list
-mcp-notify-cli servers list --namespace @anthropic
-mcp-notify-cli servers list --sort updated --order desc
+mcp-notify-cli servers list --limit 10
+mcp-notify-cli -o json servers list --limit 3
 ```
 
 ### Search Servers
 
 ```bash
 mcp-notify-cli servers search "claude"
-mcp-notify-cli servers search "database sql"
+mcp-notify-cli servers search "filesystem" --limit 5
 ```
+
+The registry matches the query against server names, so a search answers in about a second.
 
 ### Get Server Details
 
 ```bash
-mcp-notify-cli servers get @anthropic/claude-mcp
+mcp-notify-cli servers show ac.compare/air-conditioners
 ```
 
 ---

@@ -22,22 +22,27 @@ Download from [GitHub Releases](https://github.com/nirholas/mcp-notify/releases)
 
 ## Running Standalone
 
-The MCP server uses stdio transport by default:
+The MCP server uses stdio transport. Send it a JSON-RPC session to check it works. The
+server exits when stdin closes, so keep the pipe open for a moment while it answers:
 
 ```bash
-# Run directly (for testing)
-echo '{"method":"tools/list"}' | mcp-notify-mcp
+( printf '%s\n' \
+  '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"smoke","version":"0"}}}' \
+  '{"jsonrpc":"2.0","method":"notifications/initialized"}' \
+  '{"jsonrpc":"2.0","id":2,"method":"tools/list"}'
+  sleep 2 ) | mcp-notify-mcp
 ```
+
+The second response lists `search_servers`, `get_server`, `list_servers` and `get_stats`.
 
 ## Configuration
 
-The MCP server can be configured via environment variables:
-
 | Variable | Description | Default |
 |----------|-------------|---------|
-| `MCP_REGISTRY_URL` | MCP Registry URL | Official registry |
-| `MCP_CACHE_TTL` | Cache duration | `5m` |
-| `MCP_LOG_LEVEL` | Log level | `info` |
+| `MCP_WATCH_REGISTRY_URL` | MCP Registry base URL | `https://registry.modelcontextprotocol.io` |
+
+The server also reads the `registry` block of a `config.yaml` in the current directory,
+`/etc/mcp-notify/` or `$HOME/.mcp-notify/` when one exists. No database is needed.
 
 ## Integration Options
 
@@ -69,7 +74,7 @@ Pass a custom registry URL:
     "mcp-notify": {
       "command": "mcp-notify-mcp",
       "env": {
-        "MCP_REGISTRY_URL": "https://custom-registry.example.com"
+        "MCP_WATCH_REGISTRY_URL": "https://custom-registry.example.com"
       }
     }
   }
@@ -80,24 +85,10 @@ Pass a custom registry URL:
 
 ```mermaid
 graph LR
-    A[AI Assistant] -->|MCP Protocol| B[mcp-notify-mcp]
-    B -->|HTTP| C[MCP Registry]
-    B -->|Cache| D[In-Memory Cache]
+    A[AI Assistant] -->|MCP Protocol over stdio| B[mcp-notify-mcp]
+    B -->|HTTPS| C[MCP Registry]
 ```
 
-The MCP server:
-
-1. Receives tool calls via stdio
-2. Checks in-memory cache
-3. Queries the MCP Registry if needed
-4. Returns structured results
-
-## Logging
-
-Enable debug logging:
-
-```bash
-MCP_LOG_LEVEL=debug mcp-notify-mcp
-```
-
-Logs are written to stderr (as required by MCP protocol).
+The MCP server receives tool calls on stdin, queries the MCP Registry for each call
+(there is no cache), and writes the result to stdout. Errors from the registry come
+back as MCP tool errors.

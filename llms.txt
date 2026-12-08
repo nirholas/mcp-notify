@@ -1,9 +1,34 @@
 # mcp-notify
 
-> Monitor the Model Context Protocol (MCP) Registry for new, updated, and removed servers. Get real-time notifications via Discord, Slack, Email, Telegram, Microsoft Teams, Webhooks, or RSS feeds. Includes CLI, Go SDK, REST API, and MCP server for AI assistants.
+> Go tools that watch the official MCP Registry (registry.modelcontextprotocol.io) for new, updated and removed MCP servers and notify you through Discord, Slack, email, Telegram, Microsoft Teams, signed webhooks or RSS. Ships a CLI (mcp-notify-cli), an MCP server for AI assistants (mcp-notify-mcp), a REST API daemon (mcp-notify, needs PostgreSQL) and a Go client.
 
-## Links
+## Start here
 
-- Repository: https://github.com/nirholas/mcp-notify
-- Author: https://github.com/nirholas
-- Full documentation: https://raw.githubusercontent.com/nirholas/mcp-notify/main/llms-full.txt
+- [README](https://github.com/nirholas/mcp-notify/blob/main/README.md): features, install, configuration
+- [Try it without a database](https://github.com/nirholas/mcp-notify/blob/main/docs/getting-started/try-it-without-a-database.md): CLI, MCP server and webhook receiver in minutes
+- [Quick start](https://github.com/nirholas/mcp-notify/blob/main/docs/getting-started/quickstart.md): full stack with Docker Compose
+
+## Examples
+
+- [recent-servers](https://github.com/nirholas/mcp-notify/tree/main/examples/recent-servers): list servers published or updated in the last N hours
+- [webhook-receiver](https://github.com/nirholas/mcp-notify/tree/main/examples/webhook-receiver): receive mcp-notify webhooks and verify their HMAC-SHA256 signature
+
+## MCP server
+
+- [Setup](https://github.com/nirholas/mcp-notify/blob/main/docs/mcp-server/setup.md): install, configure, smoke test
+- [Tools reference](https://github.com/nirholas/mcp-notify/blob/main/docs/mcp-server/tools.md): search_servers, get_server, list_servers, get_stats
+- [Claude Desktop](https://github.com/nirholas/mcp-notify/blob/main/docs/mcp-server/claude-desktop.md)
+
+## Reference
+
+- [CLI usage](https://github.com/nirholas/mcp-notify/blob/main/docs/guides/cli-usage.md)
+- [Notification channels](https://github.com/nirholas/mcp-notify/blob/main/docs/NOTIFICATION_CHANNELS.md)
+- [REST API](https://github.com/nirholas/mcp-notify/blob/main/docs/API.md)
+- [Architecture](https://github.com/nirholas/mcp-notify/blob/main/docs/ARCHITECTURE.md)
+- [Deployment](https://github.com/nirholas/mcp-notify/blob/main/docs/DEPLOYMENT.md)
+
+## Optional
+
+- [Full text for LLMs](https://raw.githubusercontent.com/nirholas/mcp-notify/main/llms-full.txt)
+- [Changelog](https://github.com/nirholas/mcp-notify/blob/main/CHANGELOG.md)
+- [Contributing](https://github.com/nirholas/mcp-notify/blob/main/CONTRIBUTING.md)
