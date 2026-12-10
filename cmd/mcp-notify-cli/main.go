@@ -75,8 +75,30 @@ Examples:
 		if err != nil {
 			return fmt.Errorf("failed to load config: %w", err)
 		}
-		return nil
+		return validateOutputFormat(resolveOutputFormat())
 	},
+}
+
+// resolveOutputFormat picks the output format: the --output flag when given,
+// else default_output from the config file, else table.
+func resolveOutputFormat() string {
+	if outputFmt != "" {
+		return outputFmt
+	}
+	if cliConfig != nil && cliConfig.DefaultOutput != "" {
+		return cliConfig.DefaultOutput
+	}
+	return "table"
+}
+
+// validateOutputFormat refuses a format the CLI cannot print, instead of
+// silently falling back to a table.
+func validateOutputFormat(format string) error {
+	switch strings.ToLower(format) {
+	case "table", "json", "yaml", "yml":
+		return nil
+	}
+	return fmt.Errorf("unsupported output format %q (use table, json, yaml)", format)
 }
 
 // cliConfigPath returns the config file in use: the --config flag when set,
@@ -99,7 +121,7 @@ func loadCLIConfig() (*config.CLIConfig, error) {
 
 func init() {
 	rootCmd.PersistentFlags().StringVar(&cfgFile, "config", "", "config file (default is $HOME/.mcp-notify/config.yaml)")
-	rootCmd.PersistentFlags().StringVarP(&outputFmt, "output", "o", "table", "output format (table, json, yaml)")
+	rootCmd.PersistentFlags().StringVarP(&outputFmt, "output", "o", "", "output format (table, json, yaml); default: default_output from the config file, else table")
 	rootCmd.PersistentFlags().BoolVar(&noColor, "no-color", false, "disable colored output")
 
 	// Add subcommands
@@ -127,11 +149,7 @@ var versionCmd = &cobra.Command{
 
 // getFormatter returns the appropriate formatter based on flags.
 func getFormatter() output.Formatter {
-	format := outputFmt
-	if format == "" && cliConfig != nil && cliConfig.DefaultOutput != "" {
-		format = cliConfig.DefaultOutput
-	}
-	f := output.NewFormatter(format)
+	f := output.NewFormatter(resolveOutputFormat())
 	f.SetNoColor(noColor || (cliConfig != nil && cliConfig.NoColor))
 	return f
 }

@@ -40,7 +40,7 @@ subscriptions: {}
 | `api_endpoint` | `api-endpoint`, `endpoint` | Base URL of your MCP Notify daemon |
 | `api_key` | `api-key`, `key` | Subscription API key sent as `X-API-Key` |
 | `registry_url` | `registry-url`, `registry` | Registry the CLI reads directly |
-| `default_output` | `default-output`, `output` | `table`, `json` or `yaml` (see the note in the [overview](index.md#known-limitations)) |
+| `default_output` | `default-output`, `output` | `table`, `json` or `yaml`. Used whenever `-o` is not given |
 | `no_color` | `no-color` | `true` or `1` disables color |
 | `watch_interval` | `watch-interval`, `interval` | Stored in the config file, but `watch` does not read it (use `--interval`) |
 

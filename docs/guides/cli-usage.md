@@ -55,7 +55,7 @@ mcp-notify-cli changes --since 7d --limit 100 -o json
 mcp-notify-cli changes --since 2h
 ```
 
-`--since` accepts Go durations (`90m`, `24h`) plus `d` for days and `w` for weeks. Output formats are `table` (default), `json` and `yaml`, selected with `-o`. If the daemon is unreachable, `changes` falls back to the registry and says so on stderr. Details: [changes](../cli/changes.md).
+`--since` accepts Go durations (`90m`, `24h`) plus `d` for days and `w` for weeks. Output formats are `table` (default), `json` and `yaml`, selected with `-o` or with `default_output` in the config file. If the daemon is unreachable, `changes` falls back to the registry and says so on stderr. Details: [changes](../cli/changes.md).
 
 ## Watching the registry live
 
@@ -203,4 +203,4 @@ mcp-notify-cli config set api_key mcpw_<64 hex characters>
 
 ### Output looks wrong in a script
 
-Pass `-o json` explicitly. `default_output` in the config file is not applied because the `-o` flag defaults to `table`.
+Pass `-o json`, or make it the default with `mcp-notify-cli config set default_output json`. An explicit `-o` always wins over the config file, and an unknown format is refused with an error instead of printing a table.

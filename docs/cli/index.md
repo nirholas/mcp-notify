@@ -27,7 +27,7 @@ These flags work on every command.
 | Flag | Description | Default |
 |------|-------------|---------|
 | `--config <path>` | Config file to read and write | `$HOME/.mcp-notify/config.yaml` |
-| `-o`, `--output <format>` | Output format: `table`, `json` or `yaml` | `table` |
+| `-o`, `--output <format>` | Output format: `table`, `json` or `yaml`. Any other value is refused. | `default_output` from the config file, else `table` |
 | `--no-color` | Disable colored output | `false` |
 | `--version` | Print version, commit and build date | |
 | `-h`, `--help` | Help for any command | |
@@ -90,9 +90,3 @@ mcp-notify-cli completion fish > ~/.config/fish/completions/mcp-notify-cli.fish
 # PowerShell
 mcp-notify-cli completion powershell | Out-String | Invoke-Expression
 ```
-
-## Known limitations
-
-These come from reading the current source and are worth knowing before you script against the CLI:
-
-- `-o` defaults to `table` on the command line, so `default_output` in the config file never takes effect. Pass `-o` explicitly.
