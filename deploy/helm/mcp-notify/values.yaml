@@ -117,19 +117,15 @@ config:
   # CORS allowed origins
   corsOrigins: "*"
 
-# Environment variables from ConfigMap or values
-env:
-  # LOG_LEVEL: info
-  # POLL_INTERVAL: 5m
-
-# Environment variables from secrets
-envFromSecrets:
-  # DATABASE_URL: mcp-notify-secrets
-  # REDIS_URL: mcp-notify-secrets
-  # API_SECRET_KEY: mcp-notify-secrets
+# Extra environment variables for the daemon, added to the ConfigMap. Use the
+# MCP_WATCH_<KEY PATH> form, for example MCP_WATCH_REGISTRY_URL or
+# MCP_WATCH_NOTIFICATIONS_ALLOW_PRIVATE_TARGETS. The full list is in
+# docs/getting-started/configuration.md.
+env: {}
+  # MCP_WATCH_REDIS_POOL_SIZE: "20"
 
 # Existing secret to use for sensitive values
-# Secret should contain: database-url, redis-url, api-secret-key
+# Secret should contain: database-url, redis-url
 existingSecret: ""
 
 # PostgreSQL configuration (Bitnami subchart)

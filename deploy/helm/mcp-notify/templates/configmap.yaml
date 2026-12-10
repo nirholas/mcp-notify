@@ -5,11 +5,11 @@ metadata:
   labels:
     {{- include "mcp-notify.labels" . | nindent 4 }}
 data:
-  LOG_LEVEL: {{ .Values.config.logLevel | quote }}
-  POLL_INTERVAL: {{ .Values.config.pollInterval | quote }}
-  REQUEST_TIMEOUT: {{ .Values.config.requestTimeout | quote }}
-  METRICS_ENABLED: {{ .Values.config.metricsEnabled | quote }}
-  CORS_ORIGINS: {{ .Values.config.corsOrigins | quote }}
+  MCP_WATCH_LOG_LEVEL: {{ .Values.config.logLevel | quote }}
+  MCP_WATCH_REGISTRY_POLL_INTERVAL: {{ .Values.config.pollInterval | quote }}
+  MCP_WATCH_REGISTRY_TIMEOUT: {{ .Values.config.requestTimeout | quote }}
+  MCP_WATCH_TELEMETRY_METRICS_ENABLED: {{ .Values.config.metricsEnabled | quote }}
+  MCP_WATCH_SERVER_CORS_ORIGINS: {{ .Values.config.corsOrigins | quote }}
   {{- range $key, $value := .Values.env }}
   {{ $key }}: {{ $value | quote }}
   {{- end }}

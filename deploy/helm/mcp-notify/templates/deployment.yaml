@@ -75,11 +75,6 @@ spec:
                 secretKeyRef:
                   name: {{ .Values.existingSecret }}
                   key: redis-url
-            - name: API_SECRET_KEY
-              valueFrom:
-                secretKeyRef:
-                  name: {{ .Values.existingSecret }}
-                  key: api-secret-key
             {{- else }}
             - name: DATABASE_URL
               value: {{ include "mcp-notify.databaseUrl" . }}
@@ -87,16 +82,18 @@ spec:
               value: {{ include "mcp-notify.redisUrl" . }}
             {{- end }}
             {{- if .Values.smtp.enabled }}
-            - name: SMTP_HOST
-              value: {{ .Values.smtp.host }}
-            - name: SMTP_PORT
+            - name: MCP_WATCH_NOTIFICATIONS_EMAIL_ENABLED
+              value: "true"
+            - name: MCP_WATCH_SMTP_HOST
+              value: {{ .Values.smtp.host | quote }}
+            - name: MCP_WATCH_SMTP_PORT
               value: {{ .Values.smtp.port | quote }}
-            - name: SMTP_USER
-              value: {{ .Values.smtp.username }}
-            - name: SMTP_FROM
-              value: {{ .Values.smtp.from }}
+            - name: MCP_WATCH_SMTP_USERNAME
+              value: {{ .Values.smtp.username | quote }}
+            - name: MCP_WATCH_SMTP_FROM
+              value: {{ .Values.smtp.from | quote }}
             {{- if .Values.smtp.existingSecret }}
-            - name: SMTP_PASSWORD
+            - name: MCP_WATCH_SMTP_PASSWORD
               valueFrom:
                 secretKeyRef:
                   name: {{ .Values.smtp.existingSecret }}
