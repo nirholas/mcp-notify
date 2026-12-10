@@ -6,7 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Security
+
+- `POST /api/v1/webhooks/test` requires an API key and refuses to contact non-http(s) URLs, internal host names, and loopback, private, link-local (cloud metadata) and other reserved addresses. The address is checked at connect time and on every redirect (at most three), so DNS rebinding and redirects cannot reach the server's own network. Without a key it was an open request relay.
+- The webhook, Slack, Discord and Teams senders and subscription create and update use the same guard. `notifications.allow_private_targets: true` turns it off for deployments that notify internal services.
+- The subscription routes answer an unknown id and a wrong key identically (401, `invalid API key`) and compare key hashes in constant time. An unknown id used to return 404, which revealed which ids exist.
+
 ### Fixed
+
+- Channel URLs, secrets and bot tokens were being stored masked. `ChannelConfig` redacted itself when marshalled to JSON, so the database, the CLI's create request and the Go client all sent values such as `https://hooks.sl...abcde` and every real delivery went to a mangled URL. Marshalling is now faithful and redaction is applied only to channels served in API responses.
 
 - Registry client now reads the current MCP Registry response format. `mcp-notify-cli servers`, `changes` and `watch` printed empty server records, and `servers show` and the REST `/servers/{name}` handler could not find any server.
 - `mcp-notify-mcp` no longer panics on startup (invalid `jsonschema` struct tags) and defaults to the official registry instead of a dead URL.

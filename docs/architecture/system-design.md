@@ -32,8 +32,8 @@ A scheduled job deletes snapshots older than 30 days at 03:00 UTC every day. Cha
 
 | Group | Routes | Auth |
 |-------|--------|------|
-| Public | `/health`, `/ready`, `/api/v1/stats`, `/api/v1/changes`, `/api/v1/servers`, `/api/v1/feeds/*`, `POST /api/v1/subscriptions`, `POST /api/v1/webhooks/test`, `/api/docs`, `/api/openapi.yaml` | none |
-| Key only | `GET /api/v1/subscriptions` | `AuthenticateAPIKey`: resolves the key to its own subscription |
+| Public | `/health`, `/ready`, `/api/v1/stats`, `/api/v1/changes`, `/api/v1/servers`, `/api/v1/feeds/*`, `POST /api/v1/subscriptions`, `/api/docs`, `/api/openapi.yaml` | none |
+| Key only | `GET /api/v1/subscriptions`, `POST /api/v1/webhooks/test` | `AuthenticateAPIKey`: resolves the key to its own subscription |
 | Subscription | `/api/v1/subscriptions/{id}` and its `pause`, `resume`, `test` and `notifications` routes | `AuthenticateSubscription`: the key must belong to `{id}` |
 
 The authentication middleware stores the resolved subscription in the request context, and handlers read it back with `GetSubscriptionFromContext`. The handlers never trust the `{id}` in the URL on its own.

@@ -2,6 +2,7 @@ package api
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"regexp"
 	"sort"
 	"strings"
@@ -105,12 +106,32 @@ func TestOpenAPIDocumentsExactlyTheRoutesTheRouterServes(t *testing.T) {
 	assert.Empty(t, extra, "operations in api/openapi.yaml that the router does not serve")
 }
 
+// requiresKey asks the real router whether a request with no credentials is
+// turned away with 401. That is what an API-key middleware does, so the answer
+// comes from the code instead of from a list kept in the test.
+func requiresKey(t *testing.T, f *routerFixture, method, path string) bool {
+	t.Helper()
+	concrete := strings.NewReplacer(
+		"{id}", "00000000-0000-4000-8000-000000000000",
+		"{changeID}", "00000000-0000-4000-8000-000000000000",
+		"{name}", "example",
+	).Replace("/api/v1" + path)
+	r := httptest.NewRequest(strings.ToUpper(method), concrete, nil)
+	w := httptest.NewRecorder()
+	f.srv.Router().ServeHTTP(w, r)
+	return w.Code == http.StatusUnauthorized
+}
+
 // Every route behind an API-key middleware must declare a security
 // requirement, and no public route may.
 func TestOpenAPISecurityMatchesTheAuthMiddleware(t *testing.T) {
 	doc, _ := loadSpec(t)
+	f := newRouterFixture(t, true)
 
 	for path, item := range doc.Paths {
+		if path == "/health" || path == "/ready" {
+			continue
+		}
 		for method, raw := range item {
 			switch method {
 			case "get", "post", "put", "patch", "delete":
@@ -119,9 +140,8 @@ func TestOpenAPISecurityMatchesTheAuthMiddleware(t *testing.T) {
 			}
 			op, _ := raw.(map[string]any)
 			security, _ := op["security"].([]any)
-			keyed := strings.HasPrefix(path, "/subscriptions/{id}") || (path == "/subscriptions" && method == "get")
-			if keyed {
-				assert.NotEmpty(t, security, "%s %s must declare security", method, path)
+			if requiresKey(t, f, method, path) {
+				assert.NotEmpty(t, security, "%s %s answers 401 without a key, so it must declare security", method, path)
 			} else {
 				assert.Empty(t, security, "%s %s is public and must not declare security", method, path)
 			}

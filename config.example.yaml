@@ -45,6 +45,12 @@ redis:
   pool_size: 10
 
 notifications:
+  # Webhook, Slack, Discord and Teams channels, and POST /api/v1/webhooks/test,
+  # refuse loopback, private and link-local addresses (including the cloud
+  # metadata address 169.254.169.254), checked on the address actually dialled.
+  # Set true only if you deliberately notify services on your own network.
+  allow_private_targets: false
+
   discord:
     enabled: true
     rate_limit: "30/min"

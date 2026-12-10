@@ -32,6 +32,10 @@ Dispatching to a channel type with no registered sender fails with `no sender re
 
 RSS is not a sender. The RSS, Atom and JSON feeds are served by the API from the `changes` table, controlled by `notifications.rss.*` (enabled, items per feed, title, description and base URL).
 
+## Outbound target guard
+
+The webhook, Slack, Discord and Teams senders, and `POST /api/v1/webhooks/test`, share one HTTP client from `internal/netguard`. It refuses URLs that are not `http` or `https`, internal host names (`localhost`, single-label names, `.local`, `.internal`), and any address in a loopback, private, link-local (including `169.254.169.254`), multicast, carrier-grade NAT, documentation or other reserved range, including IPv4-mapped IPv6 forms. The address is checked at connect time, after DNS resolution, so a name that resolves to an internal address or changes its answer between lookups cannot get round the check. Redirects are followed up to three times and each hop is checked again. A refused target is not retried. Subscription create and update reject such URLs up front with 400. `notifications.allow_private_targets: true` turns the guard off for deployments that notify internal services.
+
 ## Delivery path
 
 For each change that matches a subscription, `Dispatcher.Dispatch`:

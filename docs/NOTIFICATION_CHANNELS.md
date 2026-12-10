@@ -477,10 +477,11 @@ Always configure and verify webhook signatures:
 
 ### 5. Test Before Going Live
 
-Send a test request to a webhook URL before you attach it to a subscription (replace `http://localhost:8080` with your deployment URL):
+Send a test request to a webhook URL before you attach it to a subscription. The endpoint needs the API key of any existing subscription (replace `http://localhost:8080` with your deployment URL):
 
 ```bash
 curl -X POST http://localhost:8080/api/v1/webhooks/test \
+  -H "X-API-Key: $API_KEY" \
   -H "Content-Type: application/json" \
   -d '{"url": "https://your-server.example.com/webhook"}'
 ```

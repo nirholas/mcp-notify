@@ -71,11 +71,12 @@ Common reasons:
 To check that a webhook URL is reachable, post a test event to it directly. The examples in this FAQ use `http://localhost:8080`, the default address of a self-hosted daemon. Replace it with your own deployment's URL.
 ```bash
 curl -X POST http://localhost:8080/api/v1/webhooks/test \
+  -H "X-API-Key: $API_KEY" \
   -H "Content-Type: application/json" \
   -d '{"url": "https://example.com/hook"}'
 ```
 
-The response is `{"status":"success","status_code":200}` or `{"status":"error","error":"..."}`. Note that `POST /api/v1/subscriptions/{id}/test` only marks each channel as sent, it does not deliver anything.
+The response is `{"status":"success","status_code":200}` or `{"status":"error","error":"..."}`. To test a whole subscription, `POST /api/v1/subscriptions/{id}/test` sends a real test message through each of its channels and reports each channel's result. The daemon refuses to send to loopback, private or link-local addresses unless `notifications.allow_private_targets` is on.
 
 ### What's the notification payload format?
 

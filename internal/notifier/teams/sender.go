@@ -2,6 +2,7 @@
 package teams
 
 import (
+	"errors"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -12,11 +13,15 @@ import (
 	"github.com/rs/zerolog/log"
 	"golang.org/x/time/rate"
 
+	"github.com/nirholas/mcp-notify/internal/netguard"
 	"github.com/nirholas/mcp-notify/pkg/types"
 )
 
 // Config holds Teams sender configuration.
 type Config struct {
+	// AllowPrivateTargets lets the sender connect to loopback, private and
+	// link-local addresses. Off by default; see package netguard.
+	AllowPrivateTargets bool
 	RetryAttempts int
 	RetryDelay    time.Duration
 }
@@ -35,9 +40,7 @@ func NewSender(cfg Config) *Sender {
 	limiter := rate.NewLimiter(rate.Limit(1), 2)
 
 	return &Sender{
-		httpClient: &http.Client{
-			Timeout: 30 * time.Second,
-		},
+		httpClient: netguard.New(30*time.Second, cfg.AllowPrivateTargets),
 		limiter:       limiter,
 		retryAttempts: cfg.RetryAttempts,
 		retryDelay:    cfg.RetryDelay,
@@ -79,6 +82,9 @@ func (s *Sender) Send(ctx context.Context, channel *types.Channel, change *types
 		err := s.sendRequest(ctx, webhookURL, card)
 		if err == nil {
 			return nil
+		}
+		if errors.Is(err, netguard.ErrBlockedTarget) {
+			return err // retrying cannot change where the URL points
 		}
 		lastErr = err
 	}

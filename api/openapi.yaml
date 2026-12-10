@@ -48,7 +48,10 @@ paths:
       description: |
         Create a subscription. No authentication is required. The response
         carries the subscription's API key. It is shown once and only its
-        SHA-256 hash is stored.
+        SHA-256 hash is stored. Webhook, Slack, Discord and Teams URLs must be
+        http or https and must not point at a loopback, private or link-local
+        address or an internal host name, otherwise the request gets `400`.
+        Responses show channel URLs shortened and secrets masked.
       operationId: createSubscription
       tags: [subscriptions]
       requestBody:
@@ -142,8 +145,6 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
-        '404':
-          $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
 
@@ -151,7 +152,8 @@ paths:
       summary: Update subscription
       description: |
         Fields that are omitted are left unchanged. A non-empty `channels`
-        array replaces all existing channels.
+        array replaces all existing channels. Channel URLs are checked the same
+        way as on create.
       operationId: updateSubscription
       tags: [subscriptions]
       security:
@@ -175,8 +177,6 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
-        '404':
-          $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
         '500':
@@ -197,8 +197,6 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
-        '404':
-          $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
         '500':
@@ -228,8 +226,6 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
-        '404':
-          $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
         '500':
@@ -259,8 +255,6 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
-        '404':
-          $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
         '500':
@@ -295,8 +289,6 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
-        '404':
-          $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
         '503':
@@ -340,8 +332,6 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
-        '404':
-          $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
         '500':
@@ -568,12 +558,19 @@ paths:
       summary: Send a test webhook to a URL
       description: |
         Sends a POST with a small JSON test payload to the given URL and
-        reports the HTTP status the receiver returned. No authentication is
-        required, so an operator who exposes the daemon to the internet should
-        restrict this route at the proxy. The `secret` field is accepted but
-        not used to sign this payload.
+        reports the HTTP status the receiver returned. It needs an API key, like
+        the other subscription routes. The daemon refuses targets on its own
+        network: a non-http(s) URL, a loopback, private, link-local or cloud
+        metadata address, or a host name that resolves to one, gets `400`. Up to
+        three redirects are followed and each hop is checked again. An operator
+        can lift the restriction with `notifications.allow_private_targets`.
+        The `secret` field is accepted but not used to sign this payload.
       operationId: testWebhook
       tags: [webhooks]
+      security:
+        - ApiKeyHeader: []
+        - BearerAuth: []
+        - ApiKeyQuery: []
       requestBody:
         required: true
         content:
@@ -614,7 +611,14 @@ paths:
                     type: string
                     description: Present when status is error
         '400':
-          $ref: '#/components/responses/BadRequest'
+          description: |
+            Invalid body, or the target is not allowed (see the description).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '429':
           $ref: '#/components/responses/TooManyRequests'
 
@@ -730,7 +734,10 @@ components:
           schema:
             $ref: '#/components/schemas/ErrorResponse'
     Unauthorized:
-      description: The API key is missing or does not match
+      description: |
+        The API key is missing, or it does not belong to the subscription. An
+        id that does not exist gets the same answer as a wrong key, so the
+        route cannot be used to find out which ids exist.
       content:
         application/json:
           schema:

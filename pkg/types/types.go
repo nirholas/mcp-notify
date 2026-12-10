@@ -232,33 +232,47 @@ type ChannelConfig struct {
 	TeamsWebhookURL   string `json:"teams_webhook_url,omitempty"`
 }
 
-// MarshalJSON implements custom JSON marshaling for ChannelConfig.
-func (c ChannelConfig) MarshalJSON() ([]byte, error) {
-	// Redact sensitive fields
-	type Alias ChannelConfig
-	alias := Alias(c)
-	
-	// Mask webhook URLs and secrets
-	if alias.DiscordWebhookURL != "" {
-		alias.DiscordWebhookURL = maskURL(alias.DiscordWebhookURL)
+// Redacted returns a copy of the config that is safe to show to a client:
+// webhook URLs are shortened and secrets, bot tokens and header values are
+// replaced. It is for API responses only. The config itself must marshal
+// faithfully because the CLI and Go client send it, the database stores it and
+// the senders read it back.
+func (c ChannelConfig) Redacted() ChannelConfig {
+	if c.DiscordWebhookURL != "" {
+		c.DiscordWebhookURL = maskURL(c.DiscordWebhookURL)
 	}
-	if alias.SlackWebhookURL != "" {
-		alias.SlackWebhookURL = maskURL(alias.SlackWebhookURL)
+	if c.SlackWebhookURL != "" {
+		c.SlackWebhookURL = maskURL(c.SlackWebhookURL)
 	}
-	if alias.WebhookURL != "" {
-		alias.WebhookURL = maskURL(alias.WebhookURL)
+	if c.WebhookURL != "" {
+		c.WebhookURL = maskURL(c.WebhookURL)
 	}
-	if alias.WebhookSecret != "" {
-		alias.WebhookSecret = "***"
+	if c.WebhookSecret != "" {
+		c.WebhookSecret = "***"
 	}
-	if alias.TelegramBotToken != "" {
-		alias.TelegramBotToken = "***"
+	if c.TelegramBotToken != "" {
+		c.TelegramBotToken = "***"
 	}
-	if alias.TeamsWebhookURL != "" {
-		alias.TeamsWebhookURL = maskURL(alias.TeamsWebhookURL)
+	if c.TeamsWebhookURL != "" {
+		c.TeamsWebhookURL = maskURL(c.TeamsWebhookURL)
 	}
-	
-	return json.Marshal(alias)
+	if len(c.WebhookHeaders) > 0 {
+		masked := make(map[string]string, len(c.WebhookHeaders))
+		for k := range c.WebhookHeaders {
+			masked[k] = "***"
+		}
+		c.WebhookHeaders = masked
+	}
+	return c
+}
+
+// MarshalJSON serves a channel with its config redacted. Code that persists or
+// sends a channel's config marshals the ChannelConfig directly, not the Channel.
+func (c Channel) MarshalJSON() ([]byte, error) {
+	type plain Channel
+	shown := plain(c)
+	shown.Config = c.Config.Redacted()
+	return json.Marshal(shown)
 }
 
 func maskURL(url string) string {

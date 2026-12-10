@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -18,6 +19,7 @@ import (
 
 	apimiddleware "github.com/nirholas/mcp-notify/internal/api/middleware"
 	"github.com/nirholas/mcp-notify/internal/db"
+	"github.com/nirholas/mcp-notify/internal/netguard"
 	"github.com/nirholas/mcp-notify/internal/registry"
 	"github.com/nirholas/mcp-notify/internal/subscription"
 	"github.com/nirholas/mcp-notify/pkg/types"
@@ -62,6 +64,9 @@ type Config struct {
 	RegistryClient  *registry.Client
 	Version         string
 	OpenAPISpec     []byte
+	// AllowPrivateTargets lets webhook tests and channel URLs point at
+	// loopback, private and link-local addresses. Off by default.
+	AllowPrivateTargets bool
 }
 
 // Handlers contains all HTTP handlers.
@@ -75,6 +80,9 @@ type Handlers struct {
 	validate        *validator.Validate
 	version         string
 	openAPISpec     []byte
+	// webhookClient sends the webhook test and refuses blocked addresses.
+	webhookClient       *http.Client
+	allowPrivateTargets bool
 }
 
 // New creates a new Handlers instance.
@@ -93,7 +101,36 @@ func New(cfg Config) *Handlers {
 		validate:        validator.New(),
 		version:         version,
 		openAPISpec:     cfg.OpenAPISpec,
+
+		webhookClient:       netguard.New(10*time.Second, cfg.AllowPrivateTargets),
+		allowPrivateTargets: cfg.AllowPrivateTargets,
 	}
+}
+
+// checkChannelTargets rejects channel URLs that point at the server's own
+// network, so a subscriber learns at subscribe time why a channel can never
+// deliver. The senders enforce the same rule again when they connect.
+func (h *Handlers) checkChannelTargets(channels []types.ChannelRequest) error {
+	if h.allowPrivateTargets {
+		return nil
+	}
+	for _, ch := range channels {
+		urls := map[string]string{
+			"webhook_url":       ch.Config.DiscordWebhookURL,
+			"slack_webhook_url": ch.Config.SlackWebhookURL,
+			"url":               ch.Config.WebhookURL,
+			"teams_webhook_url": ch.Config.TeamsWebhookURL,
+		}
+		for field, raw := range urls {
+			if raw == "" {
+				continue
+			}
+			if err := netguard.ValidateURL(raw); err != nil {
+				return fmt.Errorf("%s: %w", field, err)
+			}
+		}
+	}
+	return nil
 }
 
 // Health returns the health status.
@@ -158,6 +195,11 @@ func (h *Handlers) CreateSubscription(w http.ResponseWriter, r *http.Request) {
 
 	if err := h.validate.Struct(req); err != nil {
 		writeError(w, http.StatusBadRequest, "Validation failed", err.Error())
+		return
+	}
+
+	if err := h.checkChannelTargets(req.Channels); err != nil {
+		writeError(w, http.StatusBadRequest, "Channel target not allowed", err.Error())
 		return
 	}
 
@@ -234,6 +276,11 @@ func (h *Handlers) UpdateSubscription(w http.ResponseWriter, r *http.Request) {
 
 	if err := h.validate.Struct(req); err != nil {
 		writeError(w, http.StatusBadRequest, "Validation failed", err.Error())
+		return
+	}
+
+	if err := h.checkChannelTargets(req.Channels); err != nil {
+		writeError(w, http.StatusBadRequest, "Channel target not allowed", err.Error())
 		return
 	}
 
@@ -685,6 +732,13 @@ func (h *Handlers) TestWebhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !h.allowPrivateTargets {
+		if err := netguard.ValidateURL(req.URL); err != nil {
+			writeError(w, http.StatusBadRequest, "Webhook target not allowed", err.Error())
+			return
+		}
+	}
+
 	// Send test webhook
 	testPayload := map[string]interface{}{
 		"type":      "test",
@@ -705,9 +759,12 @@ func (h *Handlers) TestWebhook(w http.ResponseWriter, r *http.Request) {
 		httpReq.Header.Set(k, v)
 	}
 
-	client := &http.Client{Timeout: 10 * time.Second}
-	resp, err := client.Do(httpReq)
+	resp, err := h.webhookClient.Do(httpReq)
 	if err != nil {
+		if errors.Is(err, netguard.ErrBlockedTarget) {
+			writeError(w, http.StatusBadRequest, "Webhook target not allowed", err.Error())
+			return
+		}
 		writeJSON(w, http.StatusOK, map[string]interface{}{
 			"status":  "error",
 			"message": "Failed to send webhook",

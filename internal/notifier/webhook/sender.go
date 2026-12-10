@@ -2,6 +2,7 @@
 package webhook
 
 import (
+	"errors"
 	"bytes"
 	"context"
 	"crypto/hmac"
@@ -15,11 +16,15 @@ import (
 
 	"github.com/rs/zerolog/log"
 
+	"github.com/nirholas/mcp-notify/internal/netguard"
 	"github.com/nirholas/mcp-notify/pkg/types"
 )
 
 // Config holds webhook sender configuration.
 type Config struct {
+	// AllowPrivateTargets lets the sender connect to loopback, private and
+	// link-local addresses. Off by default; see package netguard.
+	AllowPrivateTargets bool
 	Timeout       time.Duration
 	RetryAttempts int
 	RetryDelay    time.Duration
@@ -37,9 +42,7 @@ type Sender struct {
 // NewSender creates a new webhook sender.
 func NewSender(cfg Config) *Sender {
 	return &Sender{
-		httpClient: &http.Client{
-			Timeout: cfg.Timeout,
-		},
+		httpClient: netguard.New(cfg.Timeout, cfg.AllowPrivateTargets),
 		retryAttempts: cfg.RetryAttempts,
 		retryDelay:    cfg.RetryDelay,
 		maxBodySize:   cfg.MaxBodySize,
@@ -80,6 +83,9 @@ func (s *Sender) Send(ctx context.Context, channel *types.Channel, change *types
 		err := s.sendRequest(ctx, method, webhookURL, payload, channel.Config)
 		if err == nil {
 			return nil
+		}
+		if errors.Is(err, netguard.ErrBlockedTarget) {
+			return err // retrying cannot change where the URL points
 		}
 		lastErr = err
 	}

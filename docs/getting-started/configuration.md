@@ -47,6 +47,9 @@ redis:
 
 # Notification channel defaults
 notifications:
+  # Refuse to send to loopback, private and link-local addresses (default).
+  allow_private_targets: false
+
   discord:
     enabled: true
     rate_limit: "30/min"
@@ -85,6 +88,10 @@ telemetry:
 # Logging
 log_level: "info"  # debug, info, warn, error
 ```
+
+### Outbound targets
+
+Webhook, Slack, Discord and Teams channels and `POST /api/v1/webhooks/test` send to URLs that subscribers supply. By default the daemon refuses URLs that are not `http` or `https`, internal host names, and addresses in loopback, private, link-local (including the cloud metadata address `169.254.169.254`) and other reserved ranges. The check is made on the address actually connected to, after DNS resolution, and on each redirect. Set `notifications.allow_private_targets: true` only if you deliberately notify services on your own network, such as an internal chat server. The environment variable is `MCP_WATCH_NOTIFICATIONS_ALLOW_PRIVATE_TARGETS`.
 
 ## Environment Variables
 

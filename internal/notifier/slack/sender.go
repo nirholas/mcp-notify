@@ -2,6 +2,7 @@
 package slack
 
 import (
+	"errors"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -12,11 +13,15 @@ import (
 	"github.com/rs/zerolog/log"
 	"golang.org/x/time/rate"
 
+	"github.com/nirholas/mcp-notify/internal/netguard"
 	"github.com/nirholas/mcp-notify/pkg/types"
 )
 
 // Config holds Slack sender configuration.
 type Config struct {
+	// AllowPrivateTargets lets the sender connect to loopback, private and
+	// link-local addresses. Off by default; see package netguard.
+	AllowPrivateTargets bool
 	RateLimit     string
 	RetryAttempts int
 	RetryDelay    time.Duration
@@ -35,9 +40,7 @@ func NewSender(cfg Config) *Sender {
 	limiter := rate.NewLimiter(rate.Limit(0.5), 1) // 30/min
 
 	return &Sender{
-		httpClient: &http.Client{
-			Timeout: 10 * time.Second,
-		},
+		httpClient: netguard.New(10*time.Second, cfg.AllowPrivateTargets),
 		limiter:       limiter,
 		retryAttempts: cfg.RetryAttempts,
 		retryDelay:    cfg.RetryDelay,
@@ -76,6 +79,9 @@ func (s *Sender) Send(ctx context.Context, channel *types.Channel, change *types
 		err := s.sendRequest(ctx, webhookURL, payload)
 		if err == nil {
 			return nil
+		}
+		if errors.Is(err, netguard.ErrBlockedTarget) {
+			return err // retrying cannot change where the URL points
 		}
 		lastErr = err
 	}

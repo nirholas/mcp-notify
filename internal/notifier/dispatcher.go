@@ -190,6 +190,7 @@ func NewDispatcher(cfg config.NotificationsConfig, database db.Database) (*Dispa
 	// Initialize senders based on config
 	if cfg.Discord.Enabled {
 		d.senders[types.ChannelDiscord] = discord.NewSender(discord.Config{
+			AllowPrivateTargets: cfg.AllowPrivateTargets,
 			RateLimit:     cfg.Discord.RateLimit,
 			RetryAttempts: cfg.Discord.RetryAttempts,
 			RetryDelay:    cfg.Discord.RetryDelay,
@@ -198,6 +199,7 @@ func NewDispatcher(cfg config.NotificationsConfig, database db.Database) (*Dispa
 
 	if cfg.Slack.Enabled {
 		d.senders[types.ChannelSlack] = slack.NewSender(slack.Config{
+			AllowPrivateTargets: cfg.AllowPrivateTargets,
 			RateLimit:     cfg.Slack.RateLimit,
 			RetryAttempts: cfg.Slack.RetryAttempts,
 			RetryDelay:    cfg.Slack.RetryDelay,
@@ -223,6 +225,7 @@ func NewDispatcher(cfg config.NotificationsConfig, database db.Database) (*Dispa
 
 	if cfg.Webhook.Enabled {
 		d.senders[types.ChannelWebhook] = webhook.NewSender(webhook.Config{
+			AllowPrivateTargets: cfg.AllowPrivateTargets,
 			Timeout:       cfg.Webhook.Timeout,
 			RetryAttempts: cfg.Webhook.RetryAttempts,
 			RetryDelay:    cfg.Webhook.RetryDelay,
@@ -238,6 +241,7 @@ func NewDispatcher(cfg config.NotificationsConfig, database db.Database) (*Dispa
 
 	// Initialize Teams sender (always enabled, requires config per channel)
 	d.senders[types.ChannelTeams] = teams.NewSender(teams.Config{
+		AllowPrivateTargets: cfg.AllowPrivateTargets,
 		RetryAttempts: 3,
 		RetryDelay:    time.Second * 2,
 	})

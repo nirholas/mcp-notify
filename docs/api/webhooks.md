@@ -168,15 +168,22 @@ The sender retries a failed request up to `notifications.webhook.retry_attempts`
 
 ### Send a test request to a URL
 
-`POST /api/v1/webhooks/test` sends one test request to a URL without creating a subscription. All examples use `http://localhost:8080`, the default listen address; replace it with the URL of your own deployment.
+`POST /api/v1/webhooks/test` sends one test request to a URL without changing any subscription. It needs an API key (any subscription's key works). All examples use `http://localhost:8080`, the default listen address; replace it with the URL of your own deployment.
 
 ```bash
 curl -X POST "http://localhost:8080/api/v1/webhooks/test" \
+  -H "X-API-Key: $API_KEY" \
   -H "Content-Type: application/json" \
   -d '{"url": "https://your-server.example.com/webhooks/mcp"}'
 ```
 
 Your endpoint receives `{"type": "test", "message": "This is a test webhook from MCP Notify", "timestamp": "..."}`. The response is `{"status": "success", "status_code": 200}`, or `{"status": "error", "error": "..."}` when the request could not be sent. The test request is not signed.
+
+### Which addresses are refused
+
+The daemon will not send to its own network. A `url` that is not `http` or `https`, an internal host name such as `localhost` or `*.internal`, or an address in a loopback, private (`10/8`, `172.16/12`, `192.168/16`, `fc00::/7`), link-local (including the cloud metadata address `169.254.169.254`) or other reserved range gets `400`. The check runs on the address the daemon actually connects to after DNS resolution, so a host name that resolves to a private address is refused too, and each of up to three redirects is checked again. Webhook, Slack, Discord and Teams channels follow the same rule, and `POST` or `PUT` on `/subscriptions` rejects such URLs at once.
+
+To notify a service on your own network on purpose, set `notifications.allow_private_targets: true` in the daemon's config. It is off by default.
 
 ### Using webhook.site
 

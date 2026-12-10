@@ -138,6 +138,8 @@ func run(ctx context.Context, cfg *config.Config) error {
 		Version:         Version,
 		OpenAPISpec:     apispec.OpenAPISpec,
 		ChannelTester:   dispatcher,
+
+		AllowPrivateTargets: cfg.Notifications.AllowPrivateTargets,
 		Feed: handlers.FeedConfig{
 			Disabled:     !cfg.Notifications.RSS.Enabled,
 			ItemsPerFeed: cfg.Notifications.RSS.ItemsPerFeed,

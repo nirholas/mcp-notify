@@ -278,7 +278,7 @@ The status is `200` even when a channel fails. Check `success` and each entry of
 
 `503` means the daemon process has no notification dispatcher (the API is running without one). A subscription with no channels returns `success: true` with an empty `results` array.
 
-To check a webhook URL before you create a subscription, use [`POST /api/v1/webhooks/test`](webhooks.md#testing-webhooks).
+To check a webhook URL before you attach it to a subscription, use [`POST /api/v1/webhooks/test`](webhooks.md#testing-webhooks) with any subscription's API key.
 
 ---
 

@@ -12,13 +12,14 @@ MCP Notify has no user accounts and no sign-up. Access is controlled per subscri
 | Route | Credentials |
 |-------|-------------|
 | `POST /api/v1/subscriptions` | None |
-| `GET /api/v1/subscriptions` | None |
+| `GET /api/v1/subscriptions` | An API key. Returns only that key's subscription |
 | `GET`, `PUT`, `DELETE /api/v1/subscriptions/{id}` | That subscription's API key |
 | `POST /api/v1/subscriptions/{id}/pause`, `/resume`, `/test` | That subscription's API key |
 | `GET /api/v1/subscriptions/{id}/notifications` | That subscription's API key |
-| Changes, servers, feeds, stats, `/health`, `/ready`, `/api/v1/webhooks/test` | None |
+| `POST /api/v1/webhooks/test` | Any subscription's API key |
+| Changes, servers, feeds, stats, `/health`, `/ready` | None |
 
-`GET /api/v1/subscriptions` lists every subscription on the instance, with webhook URLs and secrets masked. If the daemon is reachable from the internet, restrict that route and subscription creation at your reverse proxy.
+`GET /api/v1/subscriptions` never lists other people's subscriptions: a key sees only its own. Responses show webhook URLs shortened and secrets, bot tokens and header values masked. `POST /api/v1/subscriptions` is open, so if the daemon is reachable from the internet, restrict that route at your reverse proxy.
 
 ## Getting a key
 
@@ -46,6 +47,5 @@ Replace `http://localhost:8080` with the URL of your own deployment.
 | 400 | `{"error": "invalid subscription ID"}` (the id is not a UUID) |
 | 401 | `{"error": "API key required"}` |
 | 401 | `{"error": "invalid API key"}` |
-| 404 | `{"error": "subscription not found"}` |
 
-A key only works for the subscription it was issued with.
+A key only works for the subscription it was issued with. A subscription id that does not exist gets the same `401 invalid API key` answer as a wrong key, so the API does not reveal which ids exist.

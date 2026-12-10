@@ -4,6 +4,7 @@ package middleware
 import (
 	"context"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
@@ -49,6 +50,11 @@ func Logger(next http.Handler) http.Handler {
 	})
 }
 
+// missingSubscriptionHash stands in for a stored key hash when the requested
+// subscription does not exist. It is the hash of no valid key, so it never
+// matches, and it has the length of a real hash so the comparison costs the same.
+var missingSubscriptionHash = hashAPIKey("no such subscription")
+
 // AuthenticateSubscription is a middleware that authenticates requests using API key.
 // The API key can be provided in the Authorization header (Bearer token) or X-API-Key header.
 func AuthenticateSubscription(database db.Database) func(http.Handler) http.Handler {
@@ -85,13 +91,15 @@ func AuthenticateSubscription(database db.Database) func(http.Handler) http.Hand
 				return
 			}
 
-			if sub == nil {
-				writeAuthError(w, http.StatusNotFound, "subscription not found")
-				return
+			// An unknown id and a wrong key must look identical to the caller,
+			// in status, body and timing, or the route tells anyone which
+			// subscription ids exist. Compare against a fixed hash when there
+			// is no subscription so both paths do the same work.
+			storedHash := missingSubscriptionHash
+			if sub != nil {
+				storedHash = sub.APIKey
 			}
-
-			// Verify API key matches
-			if sub.APIKey != apiKeyHash {
+			if subtle.ConstantTimeCompare([]byte(storedHash), []byte(apiKeyHash)) != 1 || sub == nil {
 				writeAuthError(w, http.StatusUnauthorized, "invalid API key")
 				return
 			}

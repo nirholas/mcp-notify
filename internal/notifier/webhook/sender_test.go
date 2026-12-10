@@ -45,7 +45,7 @@ func TestSendDeliversSignedPayloadWithResolvableRegistryURL(t *testing.T) {
 	}))
 	t.Cleanup(receiver.Close)
 
-	sender := NewSender(Config{Timeout: 5 * time.Second, MaxBodySize: 1 << 16})
+	sender := NewSender(Config{Timeout: 5 * time.Second, MaxBodySize: 1 << 16, AllowPrivateTargets: true})
 	err := sender.Send(context.Background(), &types.Channel{
 		Type:   types.ChannelWebhook,
 		Config: types.ChannelConfig{WebhookURL: receiver.URL, WebhookSecret: secret},

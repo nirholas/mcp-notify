@@ -81,6 +81,11 @@ type NotificationsConfig struct {
 	Email   EmailConfig   `mapstructure:"email"`
 	Webhook WebhookConfig `mapstructure:"webhook"`
 	RSS     RSSConfig     `mapstructure:"rss"`
+
+	// AllowPrivateTargets lets webhook, Slack, Discord and Teams channels and the
+	// webhook test endpoint connect to loopback, private and link-local
+	// addresses. Leave it off unless you notify services on your own network.
+	AllowPrivateTargets bool `mapstructure:"allow_private_targets"`
 }
 
 // DiscordConfig holds Discord notification configuration.
@@ -257,6 +262,8 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("notifications.webhook.retry_attempts", 3)
 	v.SetDefault("notifications.webhook.retry_delay", "2s")
 	v.SetDefault("notifications.webhook.max_body_size", 1048576) // 1MB
+
+	v.SetDefault("notifications.allow_private_targets", false)
 
 	v.SetDefault("notifications.rss.enabled", true)
 	v.SetDefault("notifications.rss.items_per_feed", 100)

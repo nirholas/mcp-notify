@@ -30,7 +30,7 @@ func change() *types.Change {
 
 func send(t *testing.T, url, secret string) error {
 	t.Helper()
-	sender := webhook.NewSender(webhook.Config{Timeout: 5 * time.Second, MaxBodySize: 1 << 16})
+	sender := webhook.NewSender(webhook.Config{Timeout: 5 * time.Second, MaxBodySize: 1 << 16, AllowPrivateTargets: true})
 	return sender.Send(context.Background(), &types.Channel{
 		Type:   types.ChannelWebhook,
 		Config: types.ChannelConfig{WebhookURL: url, WebhookSecret: secret},

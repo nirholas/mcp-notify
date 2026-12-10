@@ -143,6 +143,8 @@ Channel `config` keys by type:
 GET /api/v1/subscriptions
 ```
 
+Requires an API key. The response contains only the subscription the key belongs to; no request can list other subscriptions. A request without a key gets `401`.
+
 | Parameter | Type | Description |
 |-----------|------|-------------|
 | `limit` | integer | Max results (default 20, max 100) |
@@ -153,7 +155,7 @@ GET /api/v1/subscriptions
 ```json
 {
   "subscriptions": [...],
-  "total": 5,
+  "total": 1,
   "limit": 20,
   "offset": 0
 }
@@ -195,7 +197,7 @@ POST /api/v1/subscriptions/{id}/resume    -> {"status": "active"}
 POST /api/v1/subscriptions/{id}/test
 ```
 
-Returns `{"message": "Test notifications sent", "results": {"<channel id>": "sent"}}`. In the current code this call checks that the subscription's channels exist and reports each as `sent`; it does not deliver a message. To check that a webhook URL accepts deliveries, use [`POST /api/v1/webhooks/test`](#test-a-webhook-url).
+Sends a real test message through every channel with the same sender code as live delivery and returns `{"success": bool, "message": "...", "results": [{"channel_id", "type", "success", "error"}]}`. The status is `200` even when a channel fails, and `503` when the daemon has no dispatcher. See [Test Subscription](api/subscriptions.md#test-subscription). To check a single webhook URL, use [`POST /api/v1/webhooks/test`](#test-a-webhook-url).
 
 #### Subscription Notifications
 
@@ -370,7 +372,7 @@ Content-Type: application/json
 }
 ```
 
-Sends one `{"type": "test", ...}` JSON POST to `url` (10 second timeout) and answers 200 with `{"status": "success", "status_code": 200}`, or `{"status": "error", "error": "..."}` when the request could not be made. `url` is required and must be a valid URL. The body also accepts `secret`, which this endpoint does not use for signing.
+Requires an API key. Sends one `{"type": "test", ...}` JSON POST to `url` (10 second timeout). The daemon refuses a `url` that is not http or https, or that is or resolves to a loopback, private, link-local or cloud metadata address (`400`). It follows at most three redirects and checks each one. It answers 200 with `{"status": "success", "status_code": 200}`, or `{"status": "error", "error": "..."}` when the request could not be made. `url` is required and must be a valid URL. The body also accepts `secret`, which this endpoint does not use for signing.
 
 ---
 

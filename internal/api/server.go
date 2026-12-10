@@ -39,6 +39,10 @@ type Config struct {
 
 	// Feed carries the notifications.rss settings.
 	Feed handlers.FeedConfig
+
+	// AllowPrivateTargets lets webhook tests and channel URLs point at
+	// loopback, private and link-local addresses. Off by default.
+	AllowPrivateTargets bool
 }
 
 // Server is the HTTP API server.
@@ -62,6 +66,8 @@ func NewServer(cfg Config) *Server {
 			OpenAPISpec:     cfg.OpenAPISpec,
 			ChannelTester:   cfg.ChannelTester,
 			Feed:            cfg.Feed,
+
+			AllowPrivateTargets: cfg.AllowPrivateTargets,
 		}),
 	}
 
@@ -139,7 +145,7 @@ func (s *Server) setupRouter() {
 		})
 
 		// Webhooks (for external integrations)
-		r.Post("/webhooks/test", s.handlers.TestWebhook)
+		r.With(apimiddleware.AuthenticateAPIKey(s.config.Database)).Post("/webhooks/test", s.handlers.TestWebhook)
 	})
 
 	// Serve OpenAPI spec

@@ -167,17 +167,18 @@ Send to multiple destinations:
 
 ## Testing Your Subscription
 
-To check that a webhook URL accepts deliveries, send it a test request before creating the subscription:
+To check that a webhook URL accepts deliveries, send it a test request. The endpoint needs an API key, so use the key of any subscription you already have (create a throwaway one first if you have none):
 
 ```bash
 curl -X POST http://localhost:8080/api/v1/webhooks/test \
+  -H "X-API-Key: $API_KEY" \
   -H "Content-Type: application/json" \
   -d '{"url": "https://your-server.example.com/webhooks/mcp"}'
 ```
 
 The response is `{"status": "success", "status_code": 200}` when the URL answered. For a Discord webhook, you can also post to it directly with `curl -d '{"content":"test"}' -H "Content-Type: application/json" <webhook url>`.
 
-`POST /api/v1/subscriptions/{id}/test` exists, but in the current code it only confirms the subscription's channels exist and does not deliver a message.
+`POST /api/v1/subscriptions/{id}/test` sends a real test message through every channel of the subscription and reports each channel's result.
 
 ---
 
