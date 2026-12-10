@@ -79,7 +79,7 @@ func receiver(t *testing.T, statuses ...int) (*httptest.Server, *int32) {
 }
 
 // processUntil runs the retry queue until the single notification reaches status.
-func processUntil(t *testing.T, d *notifier.Dispatcher, e *deliveryEnv, status string) types.Notification {
+func processUntil(t *testing.T, d *notifier.Dispatcher, e *deliveryEnv, status types.NotificationStatus) types.Notification {
 	t.Helper()
 	var last types.Notification
 	require.Eventually(t, func() bool {
@@ -109,7 +109,7 @@ func TestEveryDeliveryGetsItsOwnNotificationRecord(t *testing.T) {
 	list := e.notifications(t)
 	require.Len(t, list, 2, "each delivery is one history row")
 	for _, n := range list {
-		assert.Equal(t, "sent", n.Status)
+		assert.Equal(t, types.NotificationStatusSent, n.Status)
 		assert.NotNil(t, n.SentAt)
 	}
 	assert.NotEqual(t, list[0].ID, list[1].ID)
@@ -125,7 +125,7 @@ func TestAFailedDeliveryIsRetriedFromTheDatabaseAndSucceeds(t *testing.T) {
 
 	list := e.notifications(t)
 	require.Len(t, list, 1)
-	assert.Equal(t, "pending", list[0].Status, "a retriable failure waits for its next attempt")
+	assert.Equal(t, types.NotificationStatusPending, list[0].Status, "a retriable failure waits for its next attempt")
 	assert.Equal(t, 1, list[0].Attempts)
 	require.NotNil(t, list[0].NextRetry)
 	assert.Contains(t, list[0].Error, "500")
@@ -171,7 +171,7 @@ func TestAnUnreachableTargetFailsOnceAndIsNotRetried(t *testing.T) {
 	require.ErrorIs(t, err, netguard.ErrBlockedTarget)
 	list := e.notifications(t)
 	require.Len(t, list, 1)
-	assert.Equal(t, "failed", list[0].Status, "retrying cannot make a blocked target allowed")
+	assert.Equal(t, types.NotificationStatusFailed, list[0].Status, "retrying cannot make a blocked target allowed")
 	assert.Nil(t, list[0].NextRetry)
 	assert.Zero(t, atomic.LoadInt32(hits))
 }
@@ -187,7 +187,7 @@ func TestDispatchToADisabledChannelTypeIsLoggedAsDisabledOnThisServer(t *testing
 	require.ErrorIs(t, err, notifier.ErrNoSender)
 	list := e.notifications(t)
 	require.Len(t, list, 1, "the delivery log shows why nothing was sent")
-	assert.Equal(t, "failed", list[0].Status)
+	assert.Equal(t, types.NotificationStatusFailed, list[0].Status)
 	assert.Nil(t, list[0].NextRetry, "no retry can make a disabled channel deliver")
 	assert.Contains(t, list[0].Error, "disabled on this server")
 	assert.Contains(t, list[0].Error, "notifications.webhook.enabled")
@@ -251,7 +251,7 @@ func TestAFailingChannelStopsBeingCalledAndItsNotificationsWait(t *testing.T) {
 	assert.EqualValues(t, 2, atomic.LoadInt32(hits), "an open circuit must not call the receiver")
 	pending := 0
 	for _, n := range e.notifications(t) {
-		assert.Equal(t, "pending", n.Status)
+		assert.Equal(t, types.NotificationStatusPending, n.Status)
 		require.NotNil(t, n.NextRetry)
 		if n.Attempts == 0 {
 			pending++

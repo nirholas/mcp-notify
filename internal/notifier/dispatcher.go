@@ -39,14 +39,6 @@ var (
 	ErrNoSender    = errors.New("no sender registered for channel type")
 )
 
-// Notification states stored in the notifications table.
-const (
-	statusPending    = "pending"
-	statusSent       = "sent"
-	statusFailed     = "failed"
-	statusDeadLetter = "dead_letter"
-)
-
 // Default delivery settings, applied when the configuration leaves a value at zero.
 const (
 	defaultMaxRetries       = 5
@@ -423,7 +415,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, channel *types.Channel, chang
 		SubscriptionID: channel.SubscriptionID,
 		ChannelID:      channel.ID,
 		ChangeID:       change.ID,
-		Status:         statusPending,
+		Status:         types.NotificationStatusPending,
 		CreatedAt:      time.Now().UTC(),
 	}
 
@@ -431,7 +423,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, channel *types.Channel, chang
 	if err != nil {
 		// Nothing can deliver this, now or on a retry. The delivery log says
 		// why, so the subscriber is not left guessing why nothing arrived.
-		notification.Status = statusFailed
+		notification.Status = types.NotificationStatusFailed
 		notification.Error = err.Error()
 		d.persist(ctx, notification, true)
 		span.RecordError(err)
@@ -466,7 +458,7 @@ func (d *Dispatcher) attempt(ctx context.Context, sender Sender, channel *types.
 	cb := d.getCircuitBreaker(channel.ID.String())
 	if !cb.Allow() {
 		retryAt := cb.RetryAt()
-		n.Status = statusPending
+		n.Status = types.NotificationStatusPending
 		n.NextRetry = &retryAt
 		n.Error = ErrCircuitOpen.Error()
 		d.persist(ctx, n, isNew)
@@ -484,7 +476,7 @@ func (d *Dispatcher) attempt(ctx context.Context, sender Sender, channel *types.
 	case sendErr == nil:
 		cb.RecordSuccess()
 		now := time.Now().UTC()
-		n.Status = statusSent
+		n.Status = types.NotificationStatusSent
 		n.SentAt = &now
 		n.NextRetry = nil
 		n.Error = ""
@@ -500,13 +492,13 @@ func (d *Dispatcher) attempt(ctx context.Context, sender Sender, channel *types.
 
 	case !retriable(sendErr):
 		cb.Release()
-		n.Status = statusFailed
+		n.Status = types.NotificationStatusFailed
 		n.NextRetry = nil
 		n.Error = sendErr.Error()
 
 	case n.Attempts > d.maxRetries:
 		cb.RecordFailure()
-		n.Status = statusDeadLetter
+		n.Status = types.NotificationStatusDeadLetter
 		n.NextRetry = nil
 		n.Error = sendErr.Error()
 		log.Error().
@@ -518,7 +510,7 @@ func (d *Dispatcher) attempt(ctx context.Context, sender Sender, channel *types.
 	default:
 		cb.RecordFailure()
 		next := time.Now().UTC().Add(d.backoff(n.Attempts))
-		n.Status = statusPending
+		n.Status = types.NotificationStatusPending
 		n.NextRetry = &next
 		n.Error = sendErr.Error()
 	}
@@ -533,7 +525,7 @@ func (d *Dispatcher) attempt(ctx context.Context, sender Sender, channel *types.
 			Err(sendErr).
 			Str("channel_type", string(channel.Type)).
 			Str("server_name", change.ServerName).
-			Str("status", n.Status).
+			Str("status", string(n.Status)).
 			Msg("Failed to send notification")
 	}
 
@@ -581,7 +573,7 @@ func (d *Dispatcher) ProcessRetryQueue(ctx context.Context) error {
 // was for no longer exists.
 func (d *Dispatcher) retry(ctx context.Context, n *types.Notification) {
 	giveUp := func(reason string) {
-		n.Status = statusFailed
+		n.Status = types.NotificationStatusFailed
 		n.NextRetry = nil
 		n.Error = reason
 		d.persist(ctx, n, false)

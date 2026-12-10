@@ -1061,7 +1061,7 @@ components:
           format: uuid
         status:
           type: string
-          enum: [pending, sent, failed]
+          enum: [pending, sent, failed, dead_letter]
         attempts:
           type: integer
         next_retry:

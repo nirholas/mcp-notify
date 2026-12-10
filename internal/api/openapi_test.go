@@ -1,10 +1,16 @@
 package api
 
 import (
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"regexp"
+	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -191,4 +197,103 @@ func TestOpenAPIDocumentsDisabledChannelTypes(t *testing.T) {
 	results := schema["properties"].(map[string]any)["results"].(map[string]any)
 	properties := results["items"].(map[string]any)["properties"].(map[string]any)
 	assert.Contains(t, properties, "disabled")
+}
+
+// goConstants returns the value of every constant declared with the named type
+// in pkg/types, read from the source so that a constant added later is seen
+// without anyone editing this test.
+func goConstants(t *testing.T, typeName string) []string {
+	t.Helper()
+	fset := token.NewFileSet()
+	pkgs, err := parser.ParseDir(fset, "../../pkg/types", func(fi os.FileInfo) bool {
+		return !strings.HasSuffix(fi.Name(), "_test.go")
+	}, 0)
+	require.NoError(t, err)
+
+	var values []string
+	for _, pkg := range pkgs {
+		for _, file := range pkg.Files {
+			for _, decl := range file.Decls {
+				gen, ok := decl.(*ast.GenDecl)
+				if !ok || gen.Tok != token.CONST {
+					continue
+				}
+				for _, spec := range gen.Specs {
+					vs := spec.(*ast.ValueSpec)
+					ident, ok := vs.Type.(*ast.Ident)
+					if !ok || ident.Name != typeName {
+						continue
+					}
+					for _, v := range vs.Values {
+						lit, ok := v.(*ast.BasicLit)
+						require.True(t, ok && lit.Kind == token.STRING, "%s constants must be string literals", typeName)
+						unquoted, err := strconv.Unquote(lit.Value)
+						require.NoError(t, err)
+						values = append(values, unquoted)
+					}
+				}
+			}
+		}
+	}
+	require.NotEmpty(t, values, "no constants of type %s in pkg/types", typeName)
+	sort.Strings(values)
+	return values
+}
+
+// specEnum follows path (map keys) from the document root to a schema and
+// returns its enum.
+func specEnum(t *testing.T, doc openAPIDoc, schema string, path ...string) []string {
+	t.Helper()
+	var node any = doc.Components.Schemas[schema]
+	require.NotNil(t, node, "schema %s", schema)
+	for _, key := range path {
+		m, ok := node.(map[string]any)
+		require.True(t, ok, "%s.%s: not an object", schema, strings.Join(path, "."))
+		node = m[key]
+		require.NotNil(t, node, "%s has no %s", schema, strings.Join(path, "."))
+	}
+	list, ok := node.([]any)
+	require.True(t, ok, "%s.%s: enum is not a list", schema, strings.Join(path, "."))
+	values := make([]string, 0, len(list))
+	for _, v := range list {
+		values = append(values, v.(string))
+	}
+	sort.Strings(values)
+	return values
+}
+
+// Every enum the spec declares for a value the Go types define must list
+// exactly the values of the Go constants, so a status, channel type or other
+// value added to the code cannot be left out of the contract (and one removed
+// from the code cannot linger in it).
+func TestOpenAPIEnumsMatchTheGoConstants(t *testing.T) {
+	doc, _ := loadSpec(t)
+
+	cases := []struct {
+		name     string
+		goType   string
+		spec     []string
+		excluded []string
+	}{
+		{"Notification.status", "NotificationStatus", specEnum(t, doc, "Notification", "properties", "status", "enum"), nil},
+		{"Subscription.status", "SubscriptionStatus", specEnum(t, doc, "Subscription", "properties", "status", "enum"), nil},
+		{"Change.change_type", "ChangeType", specEnum(t, doc, "Change", "properties", "change_type", "enum"), nil},
+		{"SubscriptionFilter.change_types", "ChangeType", specEnum(t, doc, "SubscriptionFilter", "properties", "change_types", "items", "enum"), nil},
+		{"ChannelConfig.digest", "DigestFrequency", specEnum(t, doc, "ChannelConfig", "properties", "digest", "enum"), nil},
+		// The RSS feed is served from /feeds/rss and is not a channel an API
+		// client creates or lists, so it is not a channel type in the contract.
+		{"ChannelRequest.type", "ChannelType", specEnum(t, doc, "ChannelRequest", "properties", "type", "enum"), []string{"rss"}},
+		{"Channel.type", "ChannelType", specEnum(t, doc, "Channel", "properties", "type", "enum"), []string{"rss"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			want := []string{}
+			for _, v := range goConstants(t, tc.goType) {
+				if !slices.Contains(tc.excluded, v) {
+					want = append(want, v)
+				}
+			}
+			assert.Equal(t, want, tc.spec, "the spec enum for %s and the %s constants in pkg/types differ", tc.name, tc.goType)
+		})
+	}
 }

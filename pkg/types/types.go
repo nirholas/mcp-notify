@@ -50,6 +50,21 @@ const (
 	SubscriptionStatusExpired SubscriptionStatus = "expired"
 )
 
+// NotificationStatus is the delivery state of a notification, as stored in
+// the notifications table and returned by the API.
+type NotificationStatus string
+
+const (
+	// NotificationStatusPending is waiting for its first send or a retry.
+	NotificationStatusPending NotificationStatus = "pending"
+	// NotificationStatusSent was delivered.
+	NotificationStatusSent NotificationStatus = "sent"
+	// NotificationStatusFailed failed an attempt and has a retry scheduled.
+	NotificationStatusFailed NotificationStatus = "failed"
+	// NotificationStatusDeadLetter used up its retries and will not be sent again.
+	NotificationStatusDeadLetter NotificationStatus = "dead_letter"
+)
+
 // -----------------------------------------------------------------------------
 // Registry Types (mirroring MCP Registry API)
 // -----------------------------------------------------------------------------
@@ -292,7 +307,7 @@ type Notification struct {
 	SubscriptionID uuid.UUID      `json:"subscription_id" db:"subscription_id"`
 	ChannelID      uuid.UUID      `json:"channel_id" db:"channel_id"`
 	ChangeID       uuid.UUID      `json:"change_id" db:"change_id"`
-	Status         string         `json:"status" db:"status"` // pending, sent, failed
+	Status         NotificationStatus `json:"status" db:"status"`
 	Attempts       int            `json:"attempts" db:"attempts"`
 	NextRetry      *time.Time     `json:"next_retry,omitempty" db:"next_retry"`
 	SentAt         *time.Time     `json:"sent_at,omitempty" db:"sent_at"`

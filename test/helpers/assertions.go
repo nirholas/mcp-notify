@@ -115,7 +115,7 @@ func AssertNotificationSent(t *testing.T, notification types.Notification) {
 	t.Helper()
 
 	assert.NotEqual(t, uuid.Nil, notification.ID, "notification ID should not be nil")
-	assert.Equal(t, "sent", notification.Status, "notification should be sent")
+	assert.Equal(t, types.NotificationStatusSent, notification.Status, "notification should be sent")
 	assert.NotNil(t, notification.SentAt, "sent at should not be nil")
 }
 

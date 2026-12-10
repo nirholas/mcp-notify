@@ -453,7 +453,7 @@ func TestPostgresDB_Notification(t *testing.T) {
 	notifications, err := db.GetNotificationsForSubscription(ctx, sub.ID, 10)
 	require.NoError(t, err)
 	assert.Len(t, notifications, 1)
-	assert.Equal(t, "sent", notifications[0].Status)
+	assert.Equal(t, types.NotificationStatusSent, notifications[0].Status)
 	assert.Equal(t, 1, notifications[0].Attempts)
 }
 
