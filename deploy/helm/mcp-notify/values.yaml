@@ -124,17 +124,34 @@ config:
 env: {}
   # MCP_WATCH_REDIS_POOL_SIZE: "20"
 
-# Existing secret to use for sensitive values
-# Secret should contain: database-url, redis-url
+# Existing secret that holds the complete connection URLs. When set, it
+# replaces everything below it: the chart passes the two URLs through and
+# ignores postgresql.*, redis.*, externalDatabase.* and externalRedis.*.
+# Secret keys: database-url (required), redis-url (optional).
 existingSecret: ""
 
-# PostgreSQL configuration (Bitnami subchart)
+# Database. Choose one of three ways to tell the daemon where it is.
+#
+# 1. Bundled PostgreSQL (the default). The chart reads the password from the
+#    secret the Bitnami subchart creates ("<release>-postgresql", key
+#    "password"), so an auto-generated password works. To use a secret you
+#    manage yourself, set postgresql.auth.existingSecret.
+# 2. Your own server: set postgresql.enabled=false and fill in externalDatabase
+#    below. The URL is built from host, port, username, database and sslmode.
+#    The password is read from externalDatabase.existingSecret into the
+#    DATABASE_PASSWORD variable of the Pod, and the URL refers to it, so the
+#    password is never written into a ConfigMap or into the chart values.
+# 3. The existingSecret above, with the whole URL in it.
 postgresql:
   enabled: true
   auth:
     username: mcpwatch
     password: ""  # Leave empty to auto-generate
     database: mcpwatch
+    # Use a secret you manage instead of the one the subchart creates.
+    existingSecret: ""
+    secretKeys:
+      userPasswordKey: password
   primary:
     persistence:
       enabled: true
@@ -148,7 +165,15 @@ externalDatabase:
   port: 5432
   database: mcpwatch
   username: mcpwatch
-  # Password should be in existingSecret
+  # disable, allow, prefer, require, verify-ca or verify-full. Empty leaves the
+  # parameter out, which means the driver default (prefer).
+  sslmode: ""
+  # Secret that holds the password, under existingSecretKey. The value must be
+  # URL-safe (percent-encode characters such as @ : / ? # % when it holds
+  # them), because it is placed inside the connection URL. Leave existingSecret
+  # empty only for a server that takes no password. Create it with:
+  #   kubectl create secret generic db-credentials \
+  #     --from-literal=database-password='s3cret'
   existingSecret: ""
   existingSecretKey: "database-password"
 
@@ -156,6 +181,9 @@ externalDatabase:
 redis:
   enabled: true
   architecture: standalone
+  # With auth.enabled=true the chart reads the password from the secret the
+  # subchart creates ("<release>-redis", key "redis-password"), or from
+  # auth.existingSecret under auth.existingSecretPasswordKey.
   auth:
     enabled: false
   master:
@@ -169,8 +197,10 @@ redis:
 externalRedis:
   host: ""
   port: 6379
-  password: ""
-  # If using existingSecret for password
+  # Secret that holds the password, under existingSecretKey, read into the
+  # REDIS_PASSWORD variable of the Pod. The value must be URL-safe. Leave
+  # existingSecret empty for a server that takes no password. A plain
+  # password value is not accepted: it would be stored in the release.
   existingSecret: ""
   existingSecretKey: "redis-password"
 

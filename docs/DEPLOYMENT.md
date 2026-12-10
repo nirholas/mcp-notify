@@ -361,7 +361,7 @@ autoscaling:
 
 postgresql:
   enabled: false  # Use external database
-  
+
 redis:
   enabled: true
   architecture: standalone
@@ -374,6 +374,32 @@ env:
 
 existingSecret: mcp-notify-secrets
 ```
+
+### External database
+
+With the bundled PostgreSQL turned off, describe your server in values and keep the password in a secret. The chart reads it into `DATABASE_PASSWORD` and builds the URL from the other fields, so the password never lands in a ConfigMap:
+
+```bash
+kubectl create secret generic db-credentials \
+  --namespace mcp-notify \
+  --from-literal=database-password='s3cret'
+```
+
+```yaml
+postgresql:
+  enabled: false
+
+externalDatabase:
+  host: db.example.internal
+  port: 5432
+  database: mcpwatch
+  username: mcpwatch
+  sslmode: verify-full
+  existingSecret: db-credentials
+  existingSecretKey: database-password
+```
+
+The password sits inside the connection URL, so it must be URL-safe (percent-encode `@ : / ? # %`). The alternative, shown above with `existingSecret: mcp-notify-secrets`, is a secret that holds the whole `database-url`. Both paths are described in the [chart README](https://github.com/nirholas/mcp-notify/tree/main/deploy/helm/mcp-notify).
 
 ### Upgrade
 

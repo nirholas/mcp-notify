@@ -76,10 +76,31 @@ spec:
                   name: {{ .Values.existingSecret }}
                   key: redis-url
             {{- else }}
+            {{- /* Passwords come from secrets into their own variables, and the URLs
+                   refer to them as $(NAME). Kubernetes only expands a variable that
+                   is listed before the one that uses it. */}}
+            {{- $dbSecret := include "mcp-notify.databasePasswordSecret" . }}
+            {{- if $dbSecret }}
+            - name: DATABASE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ index (splitList " " $dbSecret) 0 }}
+                  key: {{ index (splitList " " $dbSecret) 1 }}
+            {{- end }}
             - name: DATABASE_URL
-              value: {{ include "mcp-notify.databaseUrl" . }}
+              value: {{ include "mcp-notify.databaseUrl" . | quote }}
+            {{- $redisSecret := include "mcp-notify.redisPasswordSecret" . }}
+            {{- if $redisSecret }}
+            - name: REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ index (splitList " " $redisSecret) 0 }}
+                  key: {{ index (splitList " " $redisSecret) 1 }}
+            {{- end }}
+            {{- with include "mcp-notify.redisUrl" . }}
             - name: REDIS_URL
-              value: {{ include "mcp-notify.redisUrl" . }}
+              value: {{ . | quote }}
+            {{- end }}
             {{- end }}
             {{- if .Values.smtp.enabled }}
             - name: MCP_WATCH_NOTIFICATIONS_EMAIL_ENABLED
