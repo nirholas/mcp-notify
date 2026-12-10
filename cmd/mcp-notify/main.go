@@ -137,6 +137,7 @@ func run(ctx context.Context, cfg *config.Config) error {
 		CORS:            cfg.Server.CORS,
 		Version:         Version,
 		OpenAPISpec:     apispec.OpenAPISpec,
+		PollInterval:    cfg.Registry.PollInterval,
 		ChannelTester:   dispatcher,
 
 		AllowPrivateTargets: cfg.Notifications.AllowPrivateTargets,

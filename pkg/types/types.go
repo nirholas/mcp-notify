@@ -373,6 +373,10 @@ type StatsResponse struct {
 	TotalNotifications int       `json:"total_notifications"`
 	LastPollTime       time.Time `json:"last_poll_time"`
 	ServerCount        int       `json:"server_count"`
+
+	// PollIntervalSeconds is how often the daemon checks the registry. It is
+	// set by the API layer from configuration, not read from the database.
+	PollIntervalSeconds int `json:"poll_interval_seconds"`
 }
 
 // RegistryBaseURL is the official MCP Registry.

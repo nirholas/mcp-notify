@@ -61,7 +61,7 @@ All types are in package `client` and carry the JSON tags shown. Fields marked `
 
 ### Stats
 
-`TotalSubscriptions`, `ActiveSubscriptions`, `TotalChanges`, `ChangesLast24h`, `TotalNotifications` and `ServerCount` (all `int`), and `LastPollTime` (`time.Time`). These are the fields of `GET /api/v1/stats`.
+`TotalSubscriptions`, `ActiveSubscriptions`, `TotalChanges`, `ChangesLast24h`, `TotalNotifications`, `ServerCount` and `PollIntervalSeconds` (all `int`), and `LastPollTime` (`time.Time`). These are the fields of `GET /api/v1/stats`.
 
 ## Requests
 

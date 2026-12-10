@@ -1196,6 +1196,9 @@ components:
           format: date-time
         server_count:
           type: integer
+        poll_interval_seconds:
+          type: integer
+          description: How often the daemon checks the registry (`registry.poll_interval`).
 
     ErrorResponse:
       type: object

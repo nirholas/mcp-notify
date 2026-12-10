@@ -27,7 +27,8 @@ Replace `http://localhost:8080` with the URL of your own deployment.
   "changes_last_24h": 45,
   "total_notifications": 25000,
   "last_poll_time": "2026-01-15T12:00:00Z",
-  "server_count": 523
+  "server_count": 523,
+  "poll_interval_seconds": 300
 }
 ```
 
@@ -40,5 +41,6 @@ Replace `http://localhost:8080` with the URL of your own deployment.
 | `total_notifications` | Notification delivery records |
 | `last_poll_time` | When the poller last checked the registry |
 | `server_count` | Servers seen in the latest registry snapshot |
+| `poll_interval_seconds` | How often the daemon checks the registry (`registry.poll_interval`) |
 
 Failures return 500 `{"error": "Failed to get stats"}`.

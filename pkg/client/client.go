@@ -216,6 +216,8 @@ type Stats struct {
 	TotalNotifications  int       `json:"total_notifications"`
 	LastPollTime        time.Time `json:"last_poll_time"`
 	ServerCount         int       `json:"server_count"`
+	// PollIntervalSeconds is how often the daemon checks the registry.
+	PollIntervalSeconds int `json:"poll_interval_seconds"`
 }
 
 // Error represents an API error.

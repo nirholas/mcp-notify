@@ -66,6 +66,9 @@ type Config struct {
 	RegistryClient  *registry.Client
 	Version         string
 	OpenAPISpec     []byte
+	// PollInterval is reported by GET /stats so a client can show how often
+	// the registry is checked.
+	PollInterval time.Duration
 	// AllowPrivateTargets lets webhook tests and channel URLs point at
 	// loopback, private and link-local addresses. Off by default.
 	AllowPrivateTargets bool
@@ -82,6 +85,7 @@ type Handlers struct {
 	validate        *validator.Validate
 	version         string
 	openAPISpec     []byte
+	pollInterval    time.Duration
 	// webhookClient sends the webhook test and refuses blocked addresses.
 	webhookClient       *http.Client
 	allowPrivateTargets bool
@@ -103,6 +107,7 @@ func New(cfg Config) *Handlers {
 		validate:        validator.New(),
 		version:         version,
 		openAPISpec:     cfg.OpenAPISpec,
+		pollInterval:    cfg.PollInterval,
 
 		webhookClient:       netguard.New(10*time.Second, cfg.AllowPrivateTargets),
 		allowPrivateTargets: cfg.AllowPrivateTargets,
@@ -184,6 +189,7 @@ func (h *Handlers) GetStats(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "Failed to get stats", "")
 		return
 	}
+	stats.PollIntervalSeconds = int(h.pollInterval / time.Second)
 	writeJSON(w, http.StatusOK, stats)
 }
 

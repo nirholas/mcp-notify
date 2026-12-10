@@ -356,7 +356,8 @@ GET /api/v1/stats
   "changes_last_24h": 45,
   "total_notifications": 25000,
   "last_poll_time": "2026-01-15T12:00:00Z",
-  "server_count": 523
+  "server_count": 523,
+  "poll_interval_seconds": 300
 }
 ```
 

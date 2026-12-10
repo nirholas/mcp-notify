@@ -459,3 +459,21 @@ func TestListChangesFilterIsAppliedBeforeTheLimit(t *testing.T) {
 	assert.Equal(t, "com.example/files", body.Changes[0].ServerName,
 		"the limit counts matches, not rows read before filtering")
 }
+
+func TestStatsReportsThePollIntervalTheDaemonRunsWith(t *testing.T) {
+	db := NewMockDatabase()
+	srv := NewServer(Config{
+		Database:        db,
+		Cache:           NewMockCache(),
+		SubscriptionMgr: subscription.NewManager(db, NewMockCache()),
+		PollInterval:    90 * time.Second,
+	})
+
+	w := httptest.NewRecorder()
+	srv.Router().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/v1/stats", nil))
+
+	require.Equal(t, http.StatusOK, w.Code)
+	var body map[string]any
+	require.NoError(t, json.NewDecoder(w.Body).Decode(&body))
+	assert.EqualValues(t, 90, body["poll_interval_seconds"])
+}

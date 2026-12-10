@@ -33,6 +33,10 @@ type Config struct {
 	Version         string
 	OpenAPISpec     []byte
 
+	// PollInterval is how often the poller checks the registry. It is only
+	// reported by GET /stats.
+	PollInterval time.Duration
+
 	// ChannelTester powers POST /subscriptions/{id}/test. Without it the
 	// endpoint answers 503.
 	ChannelTester handlers.ChannelTester
@@ -64,6 +68,7 @@ func NewServer(cfg Config) *Server {
 			RegistryClient:  cfg.RegistryClient,
 			Version:         cfg.Version,
 			OpenAPISpec:     cfg.OpenAPISpec,
+			PollInterval:    cfg.PollInterval,
 			ChannelTester:   cfg.ChannelTester,
 			Feed:            cfg.Feed,
 
