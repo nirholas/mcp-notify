@@ -11,7 +11,7 @@ Add MCP Registry awareness to Claude Desktop in 2 minutes.
 ## Prerequisites
 
 - [Claude Desktop](https://claude.ai/download) installed
-- Go 1.24+ installed
+- Go 1.26+ installed
 
 ## Installation
 

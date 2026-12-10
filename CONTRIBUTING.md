@@ -40,7 +40,7 @@ Feature requests are welcome! Please:
 
 ### Prerequisites
 
-- Go 1.22+
+- Go 1.26+
 - Docker and Docker Compose
 - Node.js 18+ (for dashboard)
 - Make

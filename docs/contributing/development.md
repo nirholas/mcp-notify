@@ -10,7 +10,7 @@ Set up your local development environment.
 
 ## Prerequisites
 
-- **Go 1.24+**: [Install Go](https://go.dev/dl/)
+- **Go 1.26+**: [Install Go](https://go.dev/dl/)
 - **Docker**: [Install Docker](https://docs.docker.com/get-docker/)
 - **Make**: Usually pre-installed on macOS/Linux
 

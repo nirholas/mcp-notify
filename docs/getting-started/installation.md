@@ -12,7 +12,7 @@ Choose your preferred installation method based on your use case.
 
 ### Using Go
 
-If you have Go 1.24+ installed:
+If you have Go 1.26+ installed:
 
 ```bash
 go install github.com/nirholas/mcp-notify/cmd/mcp-notify-cli@latest

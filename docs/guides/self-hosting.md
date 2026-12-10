@@ -5,7 +5,7 @@ Deploy your own MCP Notify instance for full control.
 ## Prerequisites
 
 - **Docker** and **Docker Compose** (recommended)
-- Or: Go 1.22+, PostgreSQL 15+, Redis 7+
+- Or: Go 1.26+, PostgreSQL 15+, Redis 7+
 - A server or cloud instance
 
 ---
