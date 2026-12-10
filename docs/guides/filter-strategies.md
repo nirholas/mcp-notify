@@ -307,5 +307,5 @@ Better: Design non-overlapping subscriptions or use multiple channels in one sub
 ## Next Steps
 
 - [Discord Setup](./discord-setup.md) - Configure Discord notifications
-- [Custom Webhooks](./custom-webhooks.md) - Build integrations
+- [Custom Webhooks](../channels/webhooks.md) - Build integrations
 - [CLI Usage](./cli-usage.md) - Power user workflows

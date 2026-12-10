@@ -20,8 +20,6 @@ Get rich embed notifications in your Discord server when MCP Registry changes oc
 3. Click **New Webhook**
 4. Choose a channel and copy the webhook URL
 
-![Discord Webhook Setup](../assets/discord-webhook.png){ loading=lazy }
-
 ### 2. Create Subscription
 
 === "CLI"

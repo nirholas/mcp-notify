@@ -4,7 +4,7 @@ Complete reference for the MCP Notify REST API, as implemented in `internal/api`
 
 ## Base URL
 
-MCP Notify is self-hosted. The daemon listens on `0.0.0.0:8080` by default (`server.host` and `server.port` in [config.example.yaml](../config.example.yaml)), so the examples on this page use:
+MCP Notify is self-hosted. The daemon listens on `0.0.0.0:8080` by default (`server.host` and `server.port` in [config.example.yaml](https://github.com/nirholas/mcp-notify/blob/main/config.example.yaml)), so the examples on this page use:
 
 ```
 http://localhost:8080/api/v1
@@ -468,4 +468,4 @@ There are no published JavaScript or Python client packages. Any HTTP client wor
 
 ## OpenAPI Specification
 
-The daemon serves its spec at `/api/openapi.yaml` and a Swagger UI at `/api/docs` (both outside `/api/v1`). Both are on the same host and port as the API, for example `http://localhost:8080/api/docs`. The same file is in the repository at [api/openapi.yaml](../api/openapi.yaml). Import it into Postman or Insomnia, or use it to generate a client. The spec can lag the router: when they differ, this page and `internal/api/server.go` are authoritative.
+The daemon serves its spec at `/api/openapi.yaml` and a Swagger UI at `/api/docs` (both outside `/api/v1`). Both are on the same host and port as the API, for example `http://localhost:8080/api/docs`. The same file is in the repository at [api/openapi.yaml](https://github.com/nirholas/mcp-notify/blob/main/api/openapi.yaml). Import it into Postman or Insomnia, or use it to generate a client. A test (`internal/api/openapi_test.go`) fails the build when the spec and the router disagree on a route, method or auth requirement.

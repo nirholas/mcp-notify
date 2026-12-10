@@ -87,8 +87,7 @@ plugins:
   - social:
       cards_layout_options:
         background_color: "#4051b5"
-  - tags:
-      tags_file: tags.md
+  - tags
   - git-revision-date-localized:
       enable_creation_date: true
       type: timeago

@@ -10,9 +10,9 @@ Step-by-step tutorials for getting the most out of MCP Notify.
 ## Notification Channels
 
 - [Discord Setup](./discord-setup.md) - Configure Discord webhook notifications
-- [Slack Setup](./slack-setup.md) - Configure Slack notifications
-- [Email Digests](./email-digests.md) - Set up email notifications with digest options
-- [Custom Webhooks](./custom-webhooks.md) - Integrate with your own systems
+- [Slack](../channels/slack.md) - Configure Slack notifications
+- [Email](../channels/email.md) - Set up email notifications
+- [Custom Webhooks](../channels/webhooks.md) - Integrate with your own systems
 
 ## Advanced Usage
 
@@ -22,4 +22,4 @@ Step-by-step tutorials for getting the most out of MCP Notify.
 ## Deployment
 
 - [Self-Hosting](./self-hosting.md) - Deploy your own instance
-- [Production Checklist](./production-checklist.md) - Prepare for production
+- [Production Deployment](./self-hosting.md#production-deployment) - systemd, reverse proxy, monitoring, backups
