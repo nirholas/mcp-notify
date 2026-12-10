@@ -8,43 +8,34 @@ A subscription defines:
 1. **Filters** - Which changes you care about
 2. **Channels** - How you want to be notified
 
-## Creating via Web Dashboard
-
-1. Go to `https://watch.mcpregistry.dev/dashboard`
-2. Click **"New Subscription"**
-3. Fill in the form:
-   - **Name**: Give it a descriptive name
-   - **Filters**: Choose what to track
-   - **Channels**: Add notification methods
-4. Click **"Create"**
-
----
-
 ## Creating via API
+
+The examples use `http://localhost:8080`, the address the daemon listens on by default. Replace it with the URL of your own deployment. Creating a subscription needs no credentials: the response contains the subscription's own API key, shown once.
 
 ### Basic Subscription (All Changes)
 
 ```bash
-curl -X POST https://watch.mcpregistry.dev/api/v1/subscriptions \
+curl -X POST http://localhost:8080/api/v1/subscriptions \
   -H "Content-Type: application/json" \
-  -H "X-API-Key: your-api-key" \
   -d '{
     "name": "All MCP Changes",
+    "filters": {},
     "channels": [{
       "type": "discord",
       "config": {
-        "webhook_url": "https://discord.com/api/webhooks/123/abc"
+        "webhook_url": "https://discord.com/api/webhooks/ID/TOKEN"
       }
     }]
   }'
 ```
 
+The response includes `id` and `api_key`. Save both: you need them to manage the subscription later.
+
 ### Filtered Subscription
 
 ```bash
-curl -X POST https://watch.mcpregistry.dev/api/v1/subscriptions \
+curl -X POST http://localhost:8080/api/v1/subscriptions \
   -H "Content-Type: application/json" \
-  -H "X-API-Key: your-api-key" \
   -d '{
     "name": "AI Tool Updates",
     "description": "Track AI and ML related MCP servers",
@@ -55,7 +46,7 @@ curl -X POST https://watch.mcpregistry.dev/api/v1/subscriptions \
     "channels": [{
       "type": "discord",
       "config": {
-        "webhook_url": "https://discord.com/api/webhooks/123/abc"
+        "webhook_url": "https://discord.com/api/webhooks/ID/TOKEN"
       }
     }]
   }'
@@ -65,30 +56,36 @@ curl -X POST https://watch.mcpregistry.dev/api/v1/subscriptions \
 
 ## Creating via CLI
 
+`mcp-notify-cli` talks to `http://localhost:8080` unless you point it elsewhere with `mcp-notify-cli config set api_endpoint <url>`.
+
 ```bash
 # Simple subscription
-mcp-notify-cli subscriptions create \
+mcp-notify-cli subscribe \
   --name "My Alerts" \
-  --discord-webhook "https://discord.com/api/webhooks/..."
+  --discord-webhook "https://discord.com/api/webhooks/ID/TOKEN"
 
-# With filters
-mcp-notify-cli subscriptions create \
+# With keyword filters (comma separated) and a namespace pattern
+mcp-notify-cli subscribe \
   --name "AI Updates" \
-  --keywords "ai,ml,llm" \
-  --change-types "new,updated" \
-  --discord-webhook "https://discord.com/api/webhooks/..."
+  --filter "ai,ml,llm" \
+  --namespace "io.github.*" \
+  --discord-webhook "https://discord.com/api/webhooks/ID/TOKEN"
 ```
+
+The command prints the subscription ID and its API key. Add `--save` to remember the name and ID in the CLI's local config. The CLI sets keyword and namespace filters only; use the API for `change_types`.
 
 ---
 
 ## Filter Examples
 
-### Track Specific Organization
+### Track Specific Publishers
+
+Namespace patterns match the full server name; a trailing `*` matches a prefix.
 
 ```json
 {
   "filters": {
-    "namespaces": ["@anthropic", "@openai"]
+    "namespaces": ["io.github.anthropics/*", "com.example/*"]
   }
 }
 ```
@@ -120,7 +117,7 @@ Filters use AND logic between categories, OR within:
 ```json
 {
   "filters": {
-    "namespaces": ["@anthropic", "@openai"],
+    "namespaces": ["io.github.anthropics/*", "com.example/*"],
     "keywords": ["chat", "assistant"],
     "change_types": ["new", "updated"]
   }
@@ -129,7 +126,7 @@ Filters use AND logic between categories, OR within:
 
 This matches:
 - New OR updated servers
-- From @anthropic OR @openai
+- With a name starting `io.github.anthropics/` OR `com.example/`
 - Containing "chat" OR "assistant"
 
 ---
@@ -141,17 +138,18 @@ Send to multiple destinations:
 ```json
 {
   "name": "Multi-Channel Alerts",
+  "filters": {},
   "channels": [
     {
       "type": "discord",
       "config": {
-        "webhook_url": "https://discord.com/api/webhooks/..."
+        "webhook_url": "https://discord.com/api/webhooks/ID/TOKEN"
       }
     },
     {
       "type": "slack",
       "config": {
-        "webhook_url": "https://hooks.slack.com/services/..."
+        "slack_webhook_url": "https://hooks.slack.com/services/T000/B000/XXXX"
       }
     },
     {
@@ -169,22 +167,23 @@ Send to multiple destinations:
 
 ## Testing Your Subscription
 
-After creating, send a test notification:
+To check that a webhook URL accepts deliveries, send it a test request before creating the subscription:
 
 ```bash
-curl -X POST "https://watch.mcpregistry.dev/api/v1/subscriptions/{id}/test" \
-  -H "X-API-Key: your-api-key"
+curl -X POST http://localhost:8080/api/v1/webhooks/test \
+  -H "Content-Type: application/json" \
+  -d '{"url": "https://your-server.example.com/webhooks/mcp"}'
 ```
 
-Or via CLI:
+The response is `{"status": "success", "status_code": 200}` when the URL answered. For a Discord webhook, you can also post to it directly with `curl -d '{"content":"test"}' -H "Content-Type: application/json" <webhook url>`.
 
-```bash
-mcp-notify-cli subscriptions test my-subscription-id
-```
+`POST /api/v1/subscriptions/{id}/test` exists, but in the current code it only confirms the subscription's channels exist and does not deliver a message.
 
 ---
 
 ## Managing Subscriptions
+
+These commands use the subscription ID printed by `subscribe`.
 
 ### List All
 
@@ -192,22 +191,28 @@ mcp-notify-cli subscriptions test my-subscription-id
 mcp-notify-cli subscriptions list
 ```
 
+### Show One
+
+```bash
+mcp-notify-cli subscriptions show <subscription-id>
+```
+
 ### Pause
 
 ```bash
-mcp-notify-cli subscriptions pause my-subscription-id
+mcp-notify-cli subscriptions pause <subscription-id>
 ```
 
 ### Resume
 
 ```bash
-mcp-notify-cli subscriptions resume my-subscription-id
+mcp-notify-cli subscriptions resume <subscription-id>
 ```
 
 ### Delete
 
 ```bash
-mcp-notify-cli subscriptions delete my-subscription-id
+mcp-notify-cli subscriptions delete <subscription-id>
 ```
 
 ---
@@ -216,4 +221,4 @@ mcp-notify-cli subscriptions delete my-subscription-id
 
 - [Discord Setup](./discord-setup.md) - Detailed Discord configuration
 - [Filter Strategies](./filter-strategies.md) - Advanced filtering
-- [Custom Webhooks](./custom-webhooks.md) - Build integrations
+- [Webhooks](../api/webhooks.md) - Build integrations

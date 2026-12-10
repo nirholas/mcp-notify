@@ -286,12 +286,9 @@ volumes:
 ### Prerequisites
 
 ```bash
-# Add Helm repository (if published)
-helm repo add mcp-notify https://charts.mcpregistry.dev
-helm repo update
-
-# Or install from local chart
-cd deploy/helm
+# The chart is not published to a Helm repository. Install it from a clone of this repo:
+git clone https://github.com/nirholas/mcp-notify.git
+cd mcp-notify/deploy/helm
 ```
 
 ### Basic Installation
@@ -315,6 +312,8 @@ helm install mcp-notify ./mcp-notify \
 
 ### values.yaml Example
 
+Replace `mcp-notify.example.com` with the hostname your deployment is served on.
+
 ```yaml
 replicaCount: 2
 
@@ -333,14 +332,14 @@ ingress:
   annotations:
     cert-manager.io/cluster-issuer: letsencrypt-prod
   hosts:
-    - host: watch.mcpregistry.dev
+    - host: mcp-notify.example.com
       paths:
         - path: /
           pathType: Prefix
   tls:
     - secretName: mcp-notify-tls
       hosts:
-        - watch.mcpregistry.dev
+        - mcp-notify.example.com
 
 resources:
   limits:

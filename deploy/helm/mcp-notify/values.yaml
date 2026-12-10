@@ -60,14 +60,14 @@ ingress:
     # kubernetes.io/tls-acme: "true"
     # cert-manager.io/cluster-issuer: letsencrypt-prod
   hosts:
-    - host: watch.mcpregistry.dev
+    - host: mcp-notify.example.com
       paths:
         - path: /
           pathType: Prefix
   tls: []
     # - secretName: mcp-notify-tls
     #   hosts:
-    #     - watch.mcpregistry.dev
+    #     - mcp-notify.example.com
 
 # Resource limits and requests
 resources:

@@ -42,14 +42,17 @@ Example: `keywords: ["ai", "ml"]` + `change_types: ["new"]` = New servers with "
 
 ### What are namespace patterns?
 
-Namespaces are hierarchical identifiers for MCP servers. Patterns use glob syntax:
-- `io.github.user/*` - All servers from a specific user
-- `*.ai.*` - Any namespace containing "ai"
-- `io.github.*/mcp-*` - MCP-prefixed servers from any GitHub user
+Namespaces are hierarchical identifiers for MCP servers. A pattern supports one `*` wildcard, at the start or the end:
+- `io.github.user/*` - All servers from a specific user (prefix match)
+- `*/filesystem` - Any server whose name ends in `/filesystem` (suffix match)
+- `*` - Every server
+- `io.github.user/my-server` - Exactly one server (no wildcard means exact match)
+
+A `*` in the middle of a pattern is not expanded. Use `keywords` for looser matching.
 
 ### Can I pause notifications temporarily?
 
-Yes! Use the pause/resume endpoints or toggle in the dashboard. Paused subscriptions stop receiving notifications but aren't deleted.
+Yes! Use the pause and resume endpoints (or `mcp-notify-cli subscriptions pause <id>` and `resume <id>`). Paused subscriptions stop receiving notifications but aren't deleted.
 
 ---
 
@@ -58,63 +61,60 @@ Yes! Use the pause/resume endpoints or toggle in the dashboard. Paused subscript
 ### Why am I not receiving notifications?
 
 Common reasons:
-1. **Subscription is paused** - Check status in dashboard
+1. **Subscription is paused** - Check with `mcp-notify-cli subscriptions show <id>`
 2. **Filters too strict** - Broaden your filters
 3. **Channel misconfigured** - Use the test endpoint
 4. **No matching changes** - Check the changes feed
 
 ### How do I test my notification setup?
 
-Use the test endpoint:
+To check that a webhook URL is reachable, post a test event to it directly. The examples in this FAQ use `http://localhost:8080`, the default address of a self-hosted daemon. Replace it with your own deployment's URL.
 ```bash
-curl -X POST https://api.watch.mcpregistry.dev/v1/subscriptions/{id}/test \
-  -H "X-API-Key: your-key"
+curl -X POST http://localhost:8080/api/v1/webhooks/test \
+  -H "Content-Type: application/json" \
+  -d '{"url": "https://example.com/hook"}'
 ```
 
-Or click "Test" in the dashboard.
+The response is `{"status":"success","status_code":200}` or `{"status":"error","error":"..."}`. Note that `POST /api/v1/subscriptions/{id}/test` only marks each channel as sent, it does not deliver anything.
 
 ### What's the notification payload format?
 
 Webhooks receive JSON:
 ```json
 {
-  "event": "server.updated",
+  "event_type": "server.updated",
+  "event_id": "...",
   "timestamp": "2024-01-15T12:00:00Z",
-  "change": {...},
-  "server": {...},
-  "subscription": {...}
+  "server": {"name": "...", "version": "...", "previous_version": "..."},
+  "changes": [{"field": "version", "old_value": "1.0.0", "new_value": "1.1.0"}],
+  "registry_url": "..."
 }
 ```
 
+`event_type` is `server.new`, `server.updated` or `server.removed`. The full shape is in [docs/api/webhooks.md](../api/webhooks.md).
+
 ### How do I verify webhook signatures?
 
-Check the `X-Signature` header using HMAC-SHA256:
+When the channel has a `secret`, each request carries an `X-Signature-256` header (also sent as `X-Hub-Signature-256`) with `sha256=` followed by the hex HMAC-SHA256 of the raw request body:
 ```python
 import hmac
 import hashlib
 
-expected = hmac.new(secret, payload, hashlib.sha256).hexdigest()
-is_valid = signature == f"sha256={expected}"
+expected = hmac.new(secret, raw_body, hashlib.sha256).hexdigest()
+is_valid = hmac.compare_digest(signature, f"sha256={expected}")
 ```
 
 ### What happens if a notification fails?
 
-Failed notifications are retried with exponential backoff:
-1. Immediate
-2. 1 minute
-3. 5 minutes
-4. 30 minutes
-5. 2 hours
-
-After 5 failures, the notification moves to a dead letter queue.
+Each sender retries a few times right away (webhooks default to 3 attempts, 2 seconds times the attempt number apart). If it still fails, the dispatcher queues it for retry with exponential backoff starting at 5 seconds (5s, 10s, 20s, 40s, 80s, capped at one hour). After 5 queued attempts the notification is recorded with status `dead_letter`. The retry queue is held in memory, so it is lost on restart.
 
 ### Can I get digest notifications instead of immediate?
 
-Yes! Email channel supports digest modes:
+Yes! The email channel has a `digest` field:
 - `immediate` - Send instantly (default)
-- `hourly` - Aggregate per hour
-- `daily` - Daily summary at specified time
-- `weekly` - Weekly summary
+- `hourly` - Aggregate per hour (at minute 0)
+- `daily` - Daily summary at 09:00 UTC
+- `weekly` - Weekly summary on Sunday at 09:00 UTC
 
 ---
 
@@ -122,15 +122,13 @@ Yes! Email channel supports digest modes:
 
 ### What are the system requirements?
 
-Minimum:
-- 1 CPU, 512MB RAM
-- PostgreSQL 14+
-- Redis 6+
+Required:
+- PostgreSQL (the daemon applies its schema migrations on startup)
 
-Recommended for production:
-- 2 CPU, 1GB RAM
-- PostgreSQL with connection pooling
-- Redis cluster for high availability
+Optional:
+- Redis, used as a cache. If `MCP_WATCH_REDIS_URL` is unset or unreachable, the daemon logs a warning and continues without it.
+
+The repository does not publish CPU or memory sizing figures.
 
 ### How do I upgrade?
 
@@ -140,26 +138,23 @@ docker compose pull
 docker compose up -d
 ```
 
-Kubernetes:
+Kubernetes (from a clone of this repo):
 ```bash
-helm upgrade mcp-notify ./mcp-notify
+helm upgrade mcp-notify ./deploy/helm/mcp-notify --namespace mcp-notify --values values.yaml
 ```
 
 ### How do I backup my data?
 
 Database backup:
 ```bash
-pg_dump -U mcpwatch mcpwatch > backup.sql
+pg_dump -U <db-user> <db-name> > backup.sql
 ```
 
-Redis is ephemeral (rate limits, caches) and doesn't need backup.
+The bundled `docker-compose.yaml` uses user `mcp` and database `mcp_watch`. Redis only holds a cache and doesn't need backup.
 
 ### How do I run database migrations?
 
-Migrations run automatically on startup. For manual runs:
-```bash
-./mcp-notify migrate up
-```
+Migrations run automatically every time the daemon starts. There is no separate migrate command.
 
 ---
 
@@ -167,11 +162,11 @@ Migrations run automatically on startup. For manual runs:
 
 ### How do I get an API key?
 
-An API key is returned when you create a subscription:
+An API key is returned when you create a subscription. The base URL below is the default address of a self-hosted daemon. Replace it with your own deployment's URL.
 ```bash
-curl -X POST https://api.watch.mcpregistry.dev/v1/subscriptions \
+curl -X POST http://localhost:8080/api/v1/subscriptions \
   -H "Content-Type: application/json" \
-  -d '{"name": "My Sub", "channels": [...]}'
+  -d '{"name": "My Sub", "filters": {}, "channels": [{"type": "webhook", "config": {"url": "https://example.com/hook"}}]}'
 
 # Response includes api_key field
 ```
@@ -180,15 +175,11 @@ curl -X POST https://api.watch.mcpregistry.dev/v1/subscriptions \
 
 ### What are the rate limits?
 
-| Tier | Requests/minute |
-|------|-----------------|
-| Free | 60 |
-| Pro | 300 |
-| Enterprise | Unlimited |
+There are no tiers. The daemon limits every client IP address to 100 requests per minute across the whole API.
 
 ### Can I regenerate my API key?
 
-Yes, in the dashboard settings. The old key is immediately invalidated.
+Not through the API. The server has no key-regeneration endpoint. If a key is lost or leaked, delete the subscription and create a new one.
 
 ### Is there an SDK?
 
@@ -204,21 +195,17 @@ Community contributions for JavaScript and Python clients are welcome! The REST 
 ### Is my data secure?
 
 Yes:
-- API keys stored as bcrypt hashes
-- Webhook secrets encrypted at rest
-- HTTPS required for all endpoints
-- No PII in logs
+- API keys are stored as SHA-256 hashes, with only the last 4 characters kept as a hint
+- Channel URLs and secrets are masked in API responses
+- Terminate TLS in front of the daemon (a reverse proxy or ingress) so keys are not sent in clear text
 
 ### Can someone subscribe to my notifications?
 
-No. Subscriptions are private:
-- Each subscription has a unique API key
-- API key required for all operations
-- Keys are never shared or exposed
+Not on that subscription's data. Reading, changing, pausing or deleting a subscription needs its own API key. Be aware that `GET /api/v1/subscriptions` and `POST /api/v1/subscriptions` need no key and the list shows every subscription on the instance with its channel URLs and secrets masked, so restrict those routes at your reverse proxy if the instance is public.
 
 ### How do I report a security issue?
 
-Email security@mcpregistry.dev with details. Please don't open public issues for security vulnerabilities.
+Open a private report at [github.com/nirholas/mcp-notify/security/advisories/new](https://github.com/nirholas/mcp-notify/security/advisories/new). Please don't open public issues for security vulnerabilities.
 
 ---
 
@@ -227,18 +214,17 @@ Email security@mcpregistry.dev with details. Please don't open public issues for
 ### Error: "Subscription not found"
 
 - Check the subscription ID
-- Verify you're using the correct API key
+- Verify you're using the key that was returned when this subscription was created
 - The subscription may have been deleted
 
 ### Error: "Rate limit exceeded"
 
-Wait for the rate limit window to reset. Check `X-RateLimit-Reset` header for timing.
+The daemon allows 100 requests per minute per IP. Wait for the window to reset and check the `X-RateLimit-Reset` and `Retry-After` response headers for timing.
 
 ### Error: "Invalid webhook URL"
 
 Ensure your URL:
-- Uses HTTPS (HTTP allowed only for localhost)
-- Is publicly accessible
+- Is reachable from the machine running the daemon
 - Responds to POST requests
 - Returns 2xx status
 
@@ -252,6 +238,6 @@ Check channel-specific issues:
 
 ### Where can I get help?
 
-- Documentation: [docs/](./docs/)
+- Documentation: [docs/](../index.md)
 - GitHub Issues: [github.com/nirholas/mcp-notify/issues](https://github.com/nirholas/mcp-notify/issues)
 - X (Twitter): [@nichxbt](https://x.com/nichxbt)

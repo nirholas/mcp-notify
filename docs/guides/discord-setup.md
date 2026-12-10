@@ -5,7 +5,7 @@ Configure Discord webhook notifications for MCP Registry changes.
 ## Prerequisites
 
 - A Discord server where you have **Manage Webhooks** permission
-- An MCP Notify account or self-hosted instance
+- A running self-hosted MCP Notify instance (see [Self-Hosting](./self-hosting.md))
 
 ---
 
@@ -15,7 +15,7 @@ Configure Discord webhook notifications for MCP Registry changes.
 2. Right-click the channel where you want notifications
 3. Click **Edit Channel** → **Integrations** → **Webhooks**
 4. Click **New Webhook**
-5. Give it a name like "MCP Watch"
+5. Give it a name like "MCP Notify"
 6. Click **Copy Webhook URL**
 
 Your webhook URL looks like:
@@ -29,53 +29,56 @@ https://discord.com/api/webhooks/1234567890/abcdefghijklmnop
 
 ## Step 2: Create a Subscription
 
-### Via Dashboard
-
-1. Go to **Subscriptions** → **New Subscription**
-2. Enter a name like "MCP Discord Alerts"
-3. Under **Channels**, click **Add Channel** → **Discord**
-4. Paste your webhook URL
-5. (Optional) Customize the bot username and avatar
-6. Click **Create**
+The examples use `http://localhost:8080`, the address the daemon listens on by default. Replace it with the URL of your own deployment.
 
 ### Via API
 
 ```bash
-curl -X POST https://watch.mcpregistry.dev/api/v1/subscriptions \
+curl -X POST http://localhost:8080/api/v1/subscriptions \
   -H "Content-Type: application/json" \
-  -H "X-API-Key: your-api-key" \
   -d '{
     "name": "MCP Discord Alerts",
+    "filters": {},
     "channels": [{
       "type": "discord",
       "config": {
         "webhook_url": "https://discord.com/api/webhooks/1234567890/abcdefghijklmnop",
-        "username": "MCP Watch Bot",
+        "username": "MCP Notify",
         "avatar_url": "https://example.com/bot-avatar.png"
       }
     }]
   }'
 ```
 
+The response contains the subscription `id` and its `api_key`, shown once.
+
 ### Via CLI
 
 ```bash
-mcp-notify-cli subscriptions create \
+mcp-notify-cli subscribe \
   --name "MCP Discord Alerts" \
   --discord-webhook "https://discord.com/api/webhooks/1234567890/abcdefghijklmnop"
 ```
+
+Point the CLI at your deployment with `mcp-notify-cli config set api_endpoint <url>` if it is not on `http://localhost:8080`.
+
+### Via the dashboard
+
+The React dashboard in `web/dashboard` is a separate Vite app (see the README). Its **Subscriptions** page can create the same subscription.
 
 ---
 
 ## Step 3: Test the Integration
 
-Send a test notification to verify it works:
+Check that Discord accepts the webhook by posting to it directly:
 
 ```bash
-mcp-notify-cli subscriptions test your-subscription-id
+curl -X POST "https://discord.com/api/webhooks/1234567890/abcdefghijklmnop" \
+  -H "Content-Type: application/json" \
+  -d '{"content": "MCP Notify test"}'
 ```
 
-You should see a message appear in your Discord channel.
+A message should appear in your Discord channel. Discord answers `204 No Content`.
 
 ---
 
@@ -156,12 +159,12 @@ For different teams or topics, create separate subscriptions with different webh
   {
     "name": "AI Team Alerts",
     "filters": {"keywords": ["ai", "ml"]},
-    "channels": [{"type": "discord", "config": {"webhook_url": "https://discord.com/api/webhooks/ai-team/..."}}]
+    "channels": [{"type": "discord", "config": {"webhook_url": "https://discord.com/api/webhooks/ID/TOKEN"}}]
   },
   {
     "name": "DevOps Alerts",
     "filters": {"keywords": ["deploy", "ci", "docker"]},
-    "channels": [{"type": "discord", "config": {"webhook_url": "https://discord.com/api/webhooks/devops/..."}}]
+    "channels": [{"type": "discord", "config": {"webhook_url": "https://discord.com/api/webhooks/ID/TOKEN"}}]
   }
 ]
 ```
@@ -174,7 +177,7 @@ For different teams or topics, create separate subscriptions with different webh
 
 1. **Check webhook URL** - Ensure it's correct and not expired
 2. **Check permissions** - Bot needs permission to post in the channel
-3. **Test the webhook** - Use the test endpoint to verify
+3. **Test the webhook** - Post to it directly with curl, as in step 3
 4. **Check subscription status** - Ensure it's not paused
 
 ### Rate Limiting
@@ -191,6 +194,6 @@ If you delete the webhook in Discord, notifications will fail. Create a new webh
 
 ## Next Steps
 
-- [Slack Setup](./slack-setup.md) - Add Slack notifications
+- [Slack Setup](../channels/slack.md) - Add Slack notifications
 - [Filter Strategies](./filter-strategies.md) - Reduce notification noise
-- [Custom Webhooks](./custom-webhooks.md) - Build custom integrations
+- [Webhooks](../api/webhooks.md) - Build custom integrations

@@ -143,7 +143,7 @@ function EmailPreview({ serverName, changeType, version }: PreviewProps) {
   return (
     <div className="bg-white border rounded-lg overflow-hidden text-sm">
       <div className="bg-gray-50 border-b p-3 space-y-1">
-        <p><span className="text-gray-500">From:</span> notifications@mcpregistry.dev</p>
+        <p><span className="text-gray-500">From:</span> mcp-notify@example.com</p>
         <p><span className="text-gray-500">Subject:</span> {subjects[changeType]}</p>
       </div>
       <div className="p-4 space-y-2">

@@ -27,7 +27,7 @@ Send rich embed notifications to Discord channels via webhooks.
    - Select the channel for notifications
    - Copy the webhook URL
 
-2. **Configure in MCP Watch:**
+2. **Configure in MCP Notify:**
 
 ```json
 {
@@ -39,8 +39,6 @@ Send rich embed notifications to Discord channels via webhooks.
 ```
 
 ### Message Format
-
-![Discord notification example](../assets/discord-notification.png)
 
 Discord notifications include:
 - **Title**: Server name and change type
@@ -55,7 +53,7 @@ Discord notifications include:
   "type": "discord",
   "config": {
     "webhook_url": "https://discord.com/api/webhooks/...",
-    "username": "MCP Watch Bot",
+    "username": "MCP Notify Bot",
     "avatar_url": "https://example.com/avatar.png",
     "thread_id": "123456789"
   }
@@ -84,13 +82,13 @@ Send Block Kit formatted messages to Slack channels.
    - Select the channel
    - Copy the webhook URL
 
-2. **Configure in MCP Watch:**
+2. **Configure in MCP Notify:**
 
 ```json
 {
   "type": "slack",
   "config": {
-    "webhook_url": "https://hooks.slack.com/services/T.../B.../xxx..."
+    "slack_webhook_url": "https://hooks.slack.com/services/T000/B000/XXXX"
   }
 }
 ```
@@ -118,10 +116,8 @@ Slack notifications use Block Kit for rich formatting:
 {
   "type": "slack",
   "config": {
-    "webhook_url": "https://hooks.slack.com/services/...",
-    "channel": "#mcp-updates",
-    "username": "MCP Watch",
-    "icon_emoji": ":robot_face:"
+    "slack_webhook_url": "https://hooks.slack.com/services/T000/B000/XXXX",
+    "slack_channel": "#mcp-updates"
   }
 }
 ```
@@ -134,32 +130,23 @@ Receive notifications via email with HTML formatting.
 
 ### Setup
 
-1. **Configure in MCP Watch:**
+1. **Configure in MCP Notify:**
 
 ```json
 {
   "type": "email",
   "config": {
-    "to": "user@example.com"
+    "email": "user@example.com"
   }
 }
 ```
 
-2. **For Multiple Recipients:**
-
-```json
-{
-  "type": "email",
-  "config": {
-    "to": ["user1@example.com", "user2@example.com"]
-  }
-}
-```
+Each email channel takes one address in `email`. For several recipients, add one channel per address (a subscription can hold up to 10 channels).
 
 ### Message Format
 
 Emails include:
-- **Subject**: "[MCP Watch] New Server: io.github.user/my-server"
+- **Subject**: names the change type and the server, for example "New MCP Server: io.github.user/my-server"
 - **HTML Body**: Formatted with server details and links
 - **Plain Text**: Fallback for text-only clients
 
@@ -171,9 +158,8 @@ Instead of immediate notifications, receive a digest:
 {
   "type": "email",
   "config": {
-    "to": "user@example.com",
-    "digest": "daily",
-    "digest_time": "09:00"
+    "email": "user@example.com",
+    "digest": "daily"
   }
 }
 ```
@@ -182,22 +168,10 @@ Instead of immediate notifications, receive a digest:
 |---------------|-------------|
 | `immediate` | Send immediately (default) |
 | `hourly` | Aggregate hourly |
-| `daily` | Daily summary at specified time |
-| `weekly` | Weekly summary on Monday |
+| `daily` | Daily summary |
+| `weekly` | Weekly summary |
 
-### Email Preferences
-
-```json
-{
-  "type": "email",
-  "config": {
-    "to": "user@example.com",
-    "include_details": true,
-    "include_diff": true,
-    "format": "html"
-  }
-}
-```
+Digest times are fixed by the digest scheduler (`internal/scheduler/digest.go`) and are not configurable per channel.
 
 ---
 
@@ -211,7 +185,7 @@ Send notifications to any HTTP endpoint.
 {
   "type": "webhook",
   "config": {
-    "url": "https://your-server.com/webhook",
+    "url": "https://your-server.example.com/webhook",
     "method": "POST",
     "secret": "your-signing-secret"
   }
@@ -222,81 +196,71 @@ Send notifications to any HTTP endpoint.
 
 ```json
 {
-  "event": "server.updated",
-  "timestamp": "2024-01-15T12:00:00Z",
-  "change": {
-    "id": "uuid",
-    "server_name": "io.github.user/my-mcp-server",
-    "change_type": "updated",
-    "previous_version": "1.0.0",
-    "new_version": "1.1.0",
-    "field_changes": [
-      {
-        "field": "version_detail.version",
-        "old_value": "1.0.0",
-        "new_value": "1.1.0"
-      }
-    ]
-  },
+  "event_type": "server.updated",
+  "event_id": "6f1d3f0e-8c1a-4b53-9a43-0a6d2f3a9b11",
+  "timestamp": "2026-01-15T12:00:00Z",
   "server": {
     "name": "io.github.user/my-mcp-server",
     "description": "A useful MCP server",
-    "repository": {...},
-    "version_detail": {...}
+    "version": "1.1.0",
+    "previous_version": "1.0.0",
+    "repository": {"url": "https://github.com/user/my-mcp-server", "source": "github"}
   },
-  "subscription": {
-    "id": "subscription-uuid",
-    "name": "My Subscription"
-  }
+  "changes": [
+    {"field": "version", "old_value": "1.0.0", "new_value": "1.1.0"}
+  ],
+  "registry_url": "https://registry.modelcontextprotocol.io/..."
 }
 ```
+
+`event_type` is `server.new`, `server.updated` or `server.removed`. See [Webhooks](api/webhooks.md) for the full field list.
 
 ### Request Headers
 
 ```
 Content-Type: application/json
-User-Agent: MCP-Watch/1.0
-X-Request-ID: uuid
-X-Signature: sha256=abc123...
+User-Agent: MCP-Notify/1.0
 X-Timestamp: 1704067200
+X-Signature-256: sha256=abc123...
+X-Hub-Signature-256: sha256=abc123...
 ```
+
+The two signature headers are sent only when a `secret` is configured. They carry the same value. Custom `headers` from the channel config are added to every request.
 
 ### Signature Verification
 
-Verify webhook authenticity using HMAC-SHA256:
+The signature is the hex HMAC-SHA256 of the raw request body, prefixed with `sha256=`:
 
 **Python:**
 ```python
 import hmac
 import hashlib
 
-def verify(payload: str, signature: str, secret: str) -> bool:
-    expected = hmac.new(
-        secret.encode(),
-        payload.encode(),
-        hashlib.sha256
-    ).hexdigest()
-    return hmac.compare_digest(f"sha256={expected}", signature)
+def verify(raw_body: bytes, signature: str, secret: str) -> bool:
+    expected = "sha256=" + hmac.new(secret.encode(), raw_body, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(expected, signature)
 ```
 
 **Node.js:**
 ```javascript
 const crypto = require('crypto');
 
-function verify(payload, signature, secret) {
-  const expected = crypto
+function verify(rawBody, signature, secret) {
+  const expected = 'sha256=' + crypto
     .createHmac('sha256', secret)
-    .update(payload)
+    .update(rawBody)
     .digest('hex');
-  return signature === `sha256=${expected}`;
+  const a = Buffer.from(expected);
+  const b = Buffer.from(signature);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 ```
 
 **Go:**
 ```go
-func Verify(payload, signature, secret string) bool {
+func Verify(rawBody []byte, signature, secret string) bool {
     mac := hmac.New(sha256.New, []byte(secret))
-    mac.Write([]byte(payload))
+    mac.Write(rawBody)
     expected := "sha256=" + hex.EncodeToString(mac.Sum(nil))
     return hmac.Equal([]byte(expected), []byte(signature))
 }
@@ -313,12 +277,12 @@ func Verify(payload, signature, secret string) bool {
     "secret": "your-secret",
     "headers": {
       "Authorization": "Bearer token123"
-    },
-    "timeout": 30,
-    "retry_count": 5
+    }
   }
 }
 ```
+
+Timeout and retries are server settings (`notifications.webhook.timeout` and `notifications.webhook.retry_attempts` in your config), not per channel.
 
 ---
 
@@ -339,14 +303,14 @@ Send notifications to Telegram chats or channels.
    - Visit `https://api.telegram.org/bot<TOKEN>/getUpdates`
    - Find your chat_id in the response
 
-3. **Configure in MCP Watch:**
+3. **Configure in MCP Notify:**
 
 ```json
 {
   "type": "telegram",
   "config": {
-    "bot_token": "123456789:ABCdefGHIjklMNOpqrsTUVwxyz",
-    "chat_id": "-1001234567890"
+    "telegram_bot_token": "123456789:ABCdefGHIjklMNOpqrsTUVwxyz",
+    "telegram_chat_id": "-1001234567890"
   }
 }
 ```
@@ -365,20 +329,19 @@ Send notifications to Telegram chats or channels.
 🔗 Repository | 📦 npm
 ```
 
-### Advanced Options
+### Full Example
 
 ```json
 {
   "type": "telegram",
   "config": {
-    "bot_token": "...",
-    "chat_id": "-1001234567890",
-    "parse_mode": "HTML",
-    "disable_notification": false,
-    "thread_id": 123
+    "telegram_bot_token": "123456789:ABCdefGHIjklMNOpqrsTUVwxyz",
+    "telegram_chat_id": "-1001234567890"
   }
 }
 ```
+
+Telegram messages are sent with MarkdownV2 formatting. There are no per-channel options beyond the bot token and chat ID.
 
 ---
 
@@ -394,13 +357,13 @@ Send Adaptive Cards to Microsoft Teams channels.
    - Find "Incoming Webhook" → Configure
    - Name it and copy the URL
 
-2. **Configure in MCP Watch:**
+2. **Configure in MCP Notify:**
 
 ```json
 {
   "type": "teams",
   "config": {
-    "webhook_url": "https://outlook.office.com/webhook/..."
+    "teams_webhook_url": "https://example.webhook.office.com/webhookb2/..."
   }
 }
 ```
@@ -411,7 +374,7 @@ Teams notifications use Adaptive Cards:
 
 ```
 ┌─────────────────────────────────────┐
-│ [MCP Watch Icon]                    │
+│ [MCP Notify Icon]                    │
 │                                     │
 │ New MCP Server                      │
 │ io.github.user/my-mcp-server        │
@@ -427,30 +390,25 @@ Teams notifications use Adaptive Cards:
 
 ## RSS Feed
 
-Subscribe to changes via RSS without creating an account.
+Read changes as an RSS, Atom or JSON feed. No account or API key is needed.
 
 ### Endpoints
 
 | Feed | URL |
 |------|-----|
-| All changes | `/api/v1/feeds/rss` |
-| Filtered | `/api/v1/feeds/rss?namespace=io.github.*` |
-| Atom format | `/api/v1/feeds/atom` |
+| RSS | `/api/v1/feeds/rss` |
+| Atom | `/api/v1/feeds/atom` |
+| JSON Feed | `/api/v1/feeds/json` |
 
-### Query Parameters
-
-| Parameter | Description | Example |
-|-----------|-------------|---------|
-| `namespace` | Filter by namespace glob | `io.github.*` |
-| `keywords` | Comma-separated keywords | `ai,llm,gpt` |
-| `types` | Change types to include | `new,updated` |
-| `limit` | Number of items | `50` |
+Each feed lists up to 100 changes from the last 7 days. The feeds take no query parameters: to receive only some changes, create a subscription with filters and a chat or webhook channel.
 
 ### Example Feed URL
 
 ```
-https://watch.mcpregistry.dev/api/v1/feeds/rss?namespace=io.github.*&keywords=ai,automation&types=new,updated
+http://localhost:8080/api/v1/feeds/rss
 ```
+
+`http://localhost:8080` is the address the daemon listens on by default. Replace it with the URL of your own deployment.
 
 ### Using in Feed Readers
 
@@ -498,8 +456,7 @@ Reduce notification fatigue with digests:
 {
   "type": "email",
   "config": {
-    "digest": "daily",
-    "digest_time": "09:00"
+    "digest": "daily"
   }
 }
 ```
@@ -520,20 +477,21 @@ Always configure and verify webhook signatures:
 
 ### 5. Test Before Going Live
 
-Use the test endpoint to verify your setup:
+Send a test request to a webhook URL before you attach it to a subscription (replace `http://localhost:8080` with your deployment URL):
 
 ```bash
-curl -X POST https://watch.mcpregistry.dev/api/v1/subscriptions/{id}/test \
-  -H "X-API-Key: your-key"
+curl -X POST http://localhost:8080/api/v1/webhooks/test \
+  -H "Content-Type: application/json" \
+  -d '{"url": "https://your-server.example.com/webhook"}'
 ```
 
 ### 6. Monitor Delivery Status
 
-Check notification status in the dashboard:
+Fetch the subscription (with its API key) to see per-channel `success_count`, `failure_count`, `last_error`, or list delivery records with `GET /api/v1/subscriptions/{id}/notifications`:
 
-- Success rate per channel
-- Failed deliveries
-- Retry status
+- Success and failure counts per channel
+- Failed deliveries and their errors
+- Retry status (`attempts`, `status`)
 
 ### 7. Handle Rate Limits
 
@@ -546,7 +504,7 @@ Each channel has specific rate limits:
 | Telegram | 30/second per bot |
 | Email | Varies by provider |
 
-MCP Watch automatically handles rate limiting with queuing.
+MCP Notify automatically handles rate limiting with queuing.
 
 ---
 

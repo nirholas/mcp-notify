@@ -155,7 +155,7 @@ telemetry:
 
 ### Kubernetes
 
-See [deploy/helm](../deploy/helm) for Helm chart.
+See [deploy/helm](https://github.com/nirholas/mcp-notify/tree/main/deploy/helm) for Helm chart.
 
 ```bash
 helm install mcp-notify ./deploy/helm/mcp-notify \
@@ -356,6 +356,6 @@ log_level: debug
 
 ## Next Steps
 
-- [Production Checklist](./production-checklist.md)
+- [Deployment Guide](../DEPLOYMENT.md)
 - [Monitoring Setup](../DEPLOYMENT.md#monitoring)
-- [API Documentation](../api/README.md)
+- [API Documentation](../api/index.md)
