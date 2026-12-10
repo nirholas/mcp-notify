@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"regexp"
@@ -1220,7 +1221,7 @@ var serversHistoryCmd = &cobra.Command{
 
 func fetchServerHistory(serverName string) ([]types.Change, error) {
 	client := getAPIClient()
-	endpoint := fmt.Sprintf("%s/api/v1/changes?server=%s", getAPIEndpoint(), serverName)
+	endpoint := fmt.Sprintf("%s/api/v1/changes?server=%s", getAPIEndpoint(), url.QueryEscape(serverName))
 
 	req, err := http.NewRequest("GET", endpoint, nil)
 	if err != nil {

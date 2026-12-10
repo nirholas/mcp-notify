@@ -386,9 +386,12 @@ func (h *Handlers) ListChanges(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, "Invalid 'since' parameter", "Expected RFC3339 format")
 			return
 		}
-	} else {
+	} else if r.URL.Query().Get("server") == "" {
 		since = time.Now().Add(-24 * time.Hour) // Default to last 24 hours
 	}
+	// With a server filter and no `since`, the zero time keeps the whole
+	// history: asking for one server's changes is a history request, not a
+	// feed of the last day.
 
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
 	if limit <= 0 || limit > maxChangesLimit {

@@ -359,3 +359,30 @@ func TestListChangesRejectsAnUnknownType(t *testing.T) {
 	code, _ := listChanges(t, changesFixture(t), "?type=exploded")
 	assert.Equal(t, http.StatusBadRequest, code)
 }
+
+// A server's history is not a 24 hour window: without `since`, the server
+// filter returns every change on record, while the unfiltered feed keeps its
+// default of the last 24 hours.
+func TestListChangesForAServerWithoutSinceReturnsItsWholeHistory(t *testing.T) {
+	db := NewMockDatabase()
+	old := time.Now().UTC().Add(-10 * 24 * time.Hour)
+	for _, c := range []types.Change{
+		{ID: uuid.New(), ServerName: "io.example/maps", ChangeType: types.ChangeTypeNew, DetectedAt: old},
+		{ID: uuid.New(), ServerName: "io.example/other", ChangeType: types.ChangeTypeNew, DetectedAt: old},
+	} {
+		c := c
+		require.NoError(t, db.SaveChange(context.Background(), &c))
+	}
+	srv := NewServer(Config{Database: db, Cache: NewMockCache(), SubscriptionMgr: subscription.NewManager(db, NewMockCache())})
+
+	code, body := listChanges(t, srv, "?server=io.example/maps")
+	require.Equal(t, http.StatusOK, code)
+	require.Len(t, body.Changes, 1)
+	assert.Equal(t, "io.example/maps", body.Changes[0].ServerName)
+
+	_, unfiltered := listChanges(t, srv, "")
+	assert.Empty(t, unfiltered.Changes, "the unfiltered list keeps its 24 hour default window")
+
+	_, windowed := listChanges(t, srv, "?server=io.example/maps&since="+time.Now().UTC().Add(-time.Hour).Format(time.RFC3339))
+	assert.Empty(t, windowed.Changes, "an explicit since still narrows a server's history")
+}

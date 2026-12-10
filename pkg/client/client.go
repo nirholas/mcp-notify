@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 )
 
@@ -163,7 +164,7 @@ type ListChangesResponse struct {
 // ListSubscriptionsResponse is the response for listing subscriptions.
 type ListSubscriptionsResponse struct {
 	Subscriptions []Subscription `json:"subscriptions"`
-	TotalCount    int            `json:"total_count"`
+	TotalCount    int            `json:"total"`
 }
 
 // Stats contains registry statistics.
@@ -314,9 +315,38 @@ func (c *Client) ResumeSubscription(ctx context.Context, id string) (*Subscripti
 	return &resp, nil
 }
 
-// TestSubscription sends a test notification.
+// testSubscriptionResponse is the daemon's per-channel test result.
+type testSubscriptionResponse struct {
+	Success bool `json:"success"`
+	Results []struct {
+		Type    string `json:"type"`
+		Success bool   `json:"success"`
+		Error   string `json:"error"`
+	} `json:"results"`
+}
+
+// TestSubscription sends a real test notification through every channel of the
+// subscription. The daemon answers 200 even when a channel fails, so this
+// returns an error naming each channel that did not accept the message.
 func (c *Client) TestSubscription(ctx context.Context, id string) error {
-	return c.post(ctx, "/api/v1/subscriptions/"+url.PathEscape(id)+"/test", nil, nil)
+	var resp testSubscriptionResponse
+	if err := c.post(ctx, "/api/v1/subscriptions/"+url.PathEscape(id)+"/test", nil, &resp); err != nil {
+		return err
+	}
+	if resp.Success {
+		return nil
+	}
+
+	var failures []string
+	for _, r := range resp.Results {
+		if !r.Success {
+			failures = append(failures, fmt.Sprintf("%s: %s", r.Type, r.Error))
+		}
+	}
+	if len(failures) == 0 {
+		return fmt.Errorf("test notification failed")
+	}
+	return fmt.Errorf("test notification failed: %s", strings.Join(failures, "; "))
 }
 
 // Helper methods
