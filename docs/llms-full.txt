@@ -59,7 +59,7 @@ Base path /api/v1. Subscriptions: POST/GET /subscriptions, GET/PUT/DELETE /subsc
 
 ## Configuration
 
-The daemon reads config.yaml (see config.example.yaml) and environment variables prefixed MCP_WATCH_ with dots replaced by underscores. Examples from .env.example: MCP_WATCH_DATABASE_URL (required), MCP_WATCH_REDIS_URL, MCP_WATCH_SERVER_PORT (default 8080), MCP_WATCH_REGISTRY_URL (default https://registry.modelcontextprotocol.io), MCP_WATCH_REGISTRY_POLL_INTERVAL (default 5m, minimum 30s), MCP_WATCH_LOG_LEVEL.
+The daemon reads config.yaml (see config.example.yaml) and environment variables prefixed MCP_WATCH_ with dots replaced by underscores. Examples from .env.example: MCP_WATCH_DATABASE_URL (required), MCP_WATCH_REDIS_URL, MCP_WATCH_SERVER_PORT (default 8080), MCP_WATCH_REGISTRY_URL (default https://registry.modelcontextprotocol.io), MCP_WATCH_REGISTRY_POLL_INTERVAL (default 5m, minimum 30s), MCP_WATCH_LOG_LEVEL. DATABASE_URL, REDIS_URL and PORT are accepted as aliases. Email is off by default (MCP_WATCH_NOTIFICATIONS_EMAIL_ENABLED=true turns it on and requires MCP_WATCH_SMTP_HOST and MCP_WATCH_SMTP_FROM). The daemon refuses to start with an invalid combination and names the key to fix. The only command-line option is --config <path>. The full list is in docs/deployment/configuration.md.
 
 ## FAQ
 

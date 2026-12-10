@@ -12,7 +12,7 @@ This guide covers deploying MCP Notify in various environments, from local devel
 - [Kubernetes with Helm](#kubernetes-with-helm)
 - [Database Setup](#database-setup)
 - [Monitoring Setup](#monitoring-setup)
-- [Backup & Recovery](#backup--recovery)
+- [Backup & Recovery](#backup-recovery)
 - [Troubleshooting](#troubleshooting)
 
 ## Prerequisites
@@ -29,33 +29,38 @@ This guide covers deploying MCP Notify in various environments, from local devel
 
 ## Environment Variables
 
+Every setting in the config file is also an environment variable named `MCP_WATCH_` plus the key path in capitals, with dots as underscores: `registry.poll_interval` is `MCP_WATCH_REGISTRY_POLL_INTERVAL`. A variable beats the file. The complete list is in [Configuration](getting-started/configuration.md).
+
 ### Required Variables
 
 | Variable | Description | Example |
 |----------|-------------|---------|
-| `DATABASE_URL` | PostgreSQL connection string | `postgres://user:pass@localhost:5432/mcpwatch` |
-| `REDIS_URL` | Redis connection string | `redis://localhost:6379/0` |
-| `API_SECRET_KEY` | Secret for JWT signing | `your-secret-key-min-32-chars` |
+| `MCP_WATCH_DATABASE_URL` (or `DATABASE_URL`) | PostgreSQL connection string | `postgres://user:pass@localhost:5432/mcpwatch` |
 
 ### Optional Variables
 
 | Variable | Description | Default |
 |----------|-------------|---------|
-| `PORT` | HTTP server port | `8080` |
-| `LOG_LEVEL` | Logging level | `info` |
-| `POLL_INTERVAL` | Registry poll interval | `5m` |
-| `METRICS_ENABLED` | Enable Prometheus metrics | `true` |
-| `CORS_ORIGINS` | Allowed CORS origins | `*` |
+| `MCP_WATCH_REDIS_URL` (or `REDIS_URL`) | Redis connection string. Without it the daemon runs without a cache | none |
+| `MCP_WATCH_SERVER_PORT` (or `PORT`) | HTTP server port | `8080` |
+| `MCP_WATCH_LOG_LEVEL` | `debug`, `info`, `warn` or `error` | `info` |
+| `MCP_WATCH_REGISTRY_POLL_INTERVAL` | Registry poll interval | `5m` |
+| `MCP_WATCH_TELEMETRY_METRICS_ENABLED` | Serve Prometheus metrics on their own port | `true` |
+| `MCP_WATCH_TELEMETRY_METRICS_PORT` | Metrics port, which must differ from the server port | `9090` |
+| `MCP_WATCH_SERVER_CORS_ORIGINS` | Allowed CORS origins, comma separated | `*` |
 
-### Notification Channels
+### Email
+
+Email is off by default. Enabling it requires an SMTP host and a sender, and the daemon refuses to start without them.
 
 | Variable | Description |
 |----------|-------------|
-| `SMTP_HOST` | SMTP server hostname |
-| `SMTP_PORT` | SMTP server port |
-| `SMTP_USER` | SMTP username |
-| `SMTP_PASSWORD` | SMTP password |
-| `SMTP_FROM` | From email address |
+| `MCP_WATCH_NOTIFICATIONS_EMAIL_ENABLED` | Set to `true` to turn email on |
+| `MCP_WATCH_SMTP_HOST` | SMTP server hostname (required when email is on) |
+| `MCP_WATCH_SMTP_PORT` | SMTP server port, default `587` |
+| `MCP_WATCH_SMTP_USERNAME` | SMTP username |
+| `MCP_WATCH_SMTP_PASSWORD` | SMTP password |
+| `MCP_WATCH_SMTP_FROM` | From address, such as `alerts@example.com` or `MCP Notify <alerts@example.com>` (required when email is on) |
 
 ## Railway (Recommended)
 
@@ -92,9 +97,10 @@ Railway is the easiest way to deploy MCP Notify with PostgreSQL and Redis.
 5. **Set environment variables** (Railway Dashboard → Variables):
    ```
    MCP_WATCH_SERVER_HOST=0.0.0.0
-   MCP_WATCH_SERVER_PORT=8080
    MCP_WATCH_LOG_LEVEL=info
    ```
+
+   Do not set `MCP_WATCH_SERVER_PORT` on Railway. Railway injects `PORT`, which the daemon reads, and a `MCP_WATCH_SERVER_PORT` would override it.
 
    Railway automatically injects `DATABASE_URL` and `REDIS_URL` from the plugins.
 
@@ -115,7 +121,7 @@ Configure these in the Railway dashboard:
 | Variable | Description |
 |----------|-------------|
 | `MCP_WATCH_SERVER_HOST` | Set to `0.0.0.0` |
-| `MCP_WATCH_SERVER_PORT` | Set to `$PORT` or `8080` |
+| `MCP_WATCH_SERVER_PORT` | Leave unset so the injected `PORT` is used |
 | `MCP_WATCH_REGISTRY_URL` | MCP Registry URL (default: official registry) |
 | `MCP_WATCH_REGISTRY_POLL_INTERVAL` | Poll interval (e.g., `5m`) |
 
@@ -153,9 +159,9 @@ services:
     ports:
       - "8080:8080"
     environment:
-      - DATABASE_URL=postgres://mcpwatch:mcpwatch@postgres:5432/mcpwatch?sslmode=disable
-      - REDIS_URL=redis://redis:6379/0
-      - LOG_LEVEL=debug
+      - MCP_WATCH_DATABASE_URL=postgres://mcpwatch:mcpwatch@postgres:5432/mcpwatch?sslmode=disable
+      - MCP_WATCH_REDIS_URL=redis://redis:6379/0
+      - MCP_WATCH_LOG_LEVEL=debug
     depends_on:
       postgres:
         condition: service_healthy
@@ -223,11 +229,10 @@ services:
     ports:
       - "8080:8080"
     environment:
-      - DATABASE_URL=${DATABASE_URL}
-      - REDIS_URL=${REDIS_URL}
-      - API_SECRET_KEY=${API_SECRET_KEY}
-      - LOG_LEVEL=info
-      - METRICS_ENABLED=true
+      - MCP_WATCH_DATABASE_URL=${DATABASE_URL}
+      - MCP_WATCH_REDIS_URL=${REDIS_URL}
+      - MCP_WATCH_LOG_LEVEL=info
+      - MCP_WATCH_TELEMETRY_METRICS_ENABLED=true
     deploy:
       resources:
         limits:
@@ -301,8 +306,7 @@ kubectl create namespace mcp-notify
 kubectl create secret generic mcp-notify-secrets \
   --namespace mcp-notify \
   --from-literal=database-url="postgres://..." \
-  --from-literal=redis-url="redis://..." \
-  --from-literal=api-secret-key="your-secret-key"
+  --from-literal=redis-url="redis://..."
 
 # Install with Helm
 helm install mcp-notify ./mcp-notify \
@@ -365,8 +369,8 @@ redis:
     enabled: false
 
 env:
-  LOG_LEVEL: info
-  POLL_INTERVAL: 5m
+  MCP_WATCH_LOG_LEVEL: info
+  MCP_WATCH_REGISTRY_POLL_INTERVAL: 5m
 
 existingSecret: mcp-notify-secrets
 ```
@@ -561,10 +565,7 @@ curl http://localhost:8080/health
 
 ```bash
 # Enable debug logging
-LOG_LEVEL=debug docker compose up
-
-# Or for specific component
-DEBUG=mcp:poller,mcp:notifier docker compose up
+MCP_WATCH_LOG_LEVEL=debug docker compose up
 ```
 
 ## Security Checklist

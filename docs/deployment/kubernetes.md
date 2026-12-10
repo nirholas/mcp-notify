@@ -28,8 +28,7 @@ kubectl create namespace mcp-notify
 kubectl create secret generic mcp-notify-secrets \
   --namespace mcp-notify \
   --from-literal=database-url='postgres://user:pass@host:5432/db' \
-  --from-literal=redis-url='redis://host:6379' \
-  --from-literal=api-key='your-secure-api-key'
+  --from-literal=redis-url='redis://host:6379'
 ```
 
 ### 3. Apply Manifests
@@ -75,11 +74,6 @@ spec:
                 secretKeyRef:
                   name: mcp-notify-secrets
                   key: redis-url
-            - name: API_KEY
-              valueFrom:
-                secretKeyRef:
-                  name: mcp-notify-secrets
-                  key: api-key
           livenessProbe:
             httpGet:
               path: /health

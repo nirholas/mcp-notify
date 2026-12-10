@@ -53,11 +53,12 @@ railway up
 
 Railway auto-configures `DATABASE_URL` and `REDIS_URL` from linked services.
 
+Railway also injects `PORT`, which the daemon listens on, so do not set `MCP_WATCH_SERVER_PORT`.
+
 Add additional variables:
 
 ```bash
-railway variables set API_KEY=your-secure-api-key
-railway variables set LOG_LEVEL=info
+railway variables set MCP_WATCH_LOG_LEVEL=info
 ```
 
 ## Configuration Files

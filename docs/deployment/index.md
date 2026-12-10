@@ -91,24 +91,23 @@ graph TB
 
 ## Environment Variables
 
-All deployment methods use these environment variables:
+All deployment methods use these environment variables. Every other setting follows the same `MCP_WATCH_<KEY PATH>` rule, listed in the [Configuration Reference](configuration.md).
 
 ### Required
 
 | Variable | Description |
 |----------|-------------|
-| `DATABASE_URL` | PostgreSQL connection string |
-| `REDIS_URL` | Redis connection string |
+| `MCP_WATCH_DATABASE_URL` (or `DATABASE_URL`) | PostgreSQL connection string |
 
 ### Optional
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `PORT` | `8080` | HTTP server port |
-| `API_KEY` | - | API authentication key |
-| `LOG_LEVEL` | `info` | Logging level |
-| `POLL_INTERVAL` | `5m` | Registry poll interval |
-| `METRICS_ENABLED` | `true` | Enable Prometheus metrics |
+| `MCP_WATCH_REDIS_URL` (or `REDIS_URL`) | - | Redis connection string. Without it the daemon runs without a cache |
+| `MCP_WATCH_SERVER_PORT` (or `PORT`) | `8080` | HTTP server port |
+| `MCP_WATCH_LOG_LEVEL` | `info` | Logging level |
+| `MCP_WATCH_REGISTRY_POLL_INTERVAL` | `5m` | Registry poll interval |
+| `MCP_WATCH_TELEMETRY_METRICS_ENABLED` | `true` | Serve Prometheus metrics on port 9090 |
 
 ## Health Checks
 

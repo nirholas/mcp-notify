@@ -32,16 +32,17 @@ Edit `.env`:
 MCP_WATCH_DATABASE_URL=postgres://postgres:password@db:5432/mcpwatch?sslmode=disable
 MCP_WATCH_REDIS_URL=redis://redis:6379
 
-# Optional - for email notifications
+# Optional - for email notifications. Email is off until you enable it, and
+# the daemon refuses to start with it enabled but no host or sender.
+MCP_WATCH_NOTIFICATIONS_EMAIL_ENABLED=true
 MCP_WATCH_SMTP_HOST=smtp.gmail.com
 MCP_WATCH_SMTP_PORT=587
 MCP_WATCH_SMTP_USERNAME=your-email@gmail.com
 MCP_WATCH_SMTP_PASSWORD=your-app-password
 MCP_WATCH_SMTP_FROM=alerts@yourdomain.com
-
-# Security
-MCP_WATCH_API_SECRET_KEY=your-random-secret-key-here
 ```
+
+The daemon reads no server-wide API secret. API keys are issued per subscription when it is created.
 
 ### 3. Start Services
 
@@ -68,10 +69,9 @@ sudo apt install postgresql-15
 # Redis
 sudo apt install redis-server
 
-# Go
-wget https://go.dev/dl/go1.22.0.linux-amd64.tar.gz
-sudo tar -C /usr/local -xzf go1.22.0.linux-amd64.tar.gz
 ```
+
+Install the Go version named on the `go` line of `go.mod` from [go.dev/dl](https://go.dev/dl/).
 
 ### Build from Source
 
@@ -101,12 +101,12 @@ cp config.example.yaml config.yaml
 
 ### config.yaml
 
+The daemon reads `config.yaml` from the working directory, `/app/`, `/etc/mcp-notify/` or `~/.mcp-notify/`. Every key is also an environment variable, and a variable beats the file. The file does not expand `${VAR}` references, so leave secrets such as the database URL and SMTP password out of it and supply them with `MCP_WATCH_DATABASE_URL` and `MCP_WATCH_SMTP_PASSWORD`.
+
 ```yaml
 server:
   host: "0.0.0.0"
   port: 8080
-  read_timeout: 30s
-  write_timeout: 30s
 
 registry:
   url: "https://registry.modelcontextprotocol.io"
@@ -114,40 +114,42 @@ registry:
   timeout: 30s
 
 database:
-  url: "${MCP_WATCH_DATABASE_URL}"
   max_connections: 25
-  min_connections: 5
 
 redis:
-  url: "${MCP_WATCH_REDIS_URL}"
-  
+  pool_size: 10
+
 notifications:
   discord:
     enabled: true
     rate_limit: "30/min"
     retry_attempts: 3
-    
+
   slack:
     enabled: true
     rate_limit: "30/min"
-    
+
   email:
     enabled: true
-    smtp_host: "${MCP_WATCH_SMTP_HOST}"
-    smtp_port: 587
-    smtp_username: "${MCP_WATCH_SMTP_USERNAME}"
-    smtp_password: "${MCP_WATCH_SMTP_PASSWORD}"
-    from_address: "${MCP_WATCH_SMTP_FROM}"
-    
+    smtp:
+      host: "smtp.example.com"
+      port: 587
+      username: "alerts@example.com"
+      from: "MCP Notify <alerts@example.com>"
+      tls: true
+
   webhook:
     enabled: true
     timeout: 10s
     retry_attempts: 5
 
 telemetry:
-  enabled: true
-  prometheus_port: 9090
+  metrics:
+    enabled: true
+    port: 9090
 ```
+
+Email is off by default. With `email.enabled: true` the daemon will not start unless `smtp.host` and `smtp.from` are set. The full key and variable reference is in [Configuration](../getting-started/configuration.md).
 
 ---
 
@@ -155,12 +157,15 @@ telemetry:
 
 ### Kubernetes
 
-See [deploy/helm](https://github.com/nirholas/mcp-notify/tree/main/deploy/helm) for Helm chart.
+See [deploy/helm](https://github.com/nirholas/mcp-notify/tree/main/deploy/helm) for Helm chart. Put the connection strings in a secret and point the chart at it:
 
 ```bash
+kubectl create secret generic mcp-notify-secrets \
+  --from-literal=database-url="postgres://..." \
+  --from-literal=redis-url="redis://..."
+
 helm install mcp-notify ./deploy/helm/mcp-notify \
-  --set database.url="postgres://..." \
-  --set redis.url="redis://..."
+  --set existingSecret=mcp-notify-secrets
 ```
 
 ### Systemd Service
@@ -288,22 +293,7 @@ services:
       replicas: 3
 ```
 
-The application handles coordination via Redis.
-
-### Separate Workers
-
-For high volume, run poller separately:
-
-```bash
-# API server only
-MCP_WATCH_MODE=api ./mcp-notify
-
-# Poller only
-MCP_WATCH_MODE=poller ./mcp-notify
-
-# Notifier only
-MCP_WATCH_MODE=notifier ./mcp-notify
-```
+Every instance runs the HTTP API and its own registry poller. The daemon has no mode setting to split them and takes no distributed lock for polling, so start with a single instance and add replicas only if you need the extra API capacity.
 
 ---
 
@@ -357,5 +347,5 @@ log_level: debug
 ## Next Steps
 
 - [Deployment Guide](../DEPLOYMENT.md)
-- [Monitoring Setup](../DEPLOYMENT.md#monitoring)
+- [Monitoring Setup](../DEPLOYMENT.md#monitoring-setup)
 - [API Documentation](../api/index.md)

@@ -252,6 +252,9 @@ Settings are in [`deploy/helm/mcp-notify/values.yaml`](deploy/helm/mcp-notify/va
 | `MCP_WATCH_REDIS_URL` | Redis connection string | Optional |
 | `MCP_WATCH_SERVER_PORT` | API server port | `8080` |
 | `MCP_WATCH_LOG_LEVEL` | Log level (debug, info, warn, error) | `info` |
+| `MCP_WATCH_NOTIFICATIONS_EMAIL_ENABLED` | Turn email on. Needs `MCP_WATCH_SMTP_HOST` and `MCP_WATCH_SMTP_FROM` | `false` |
+
+Every key in the file is also a variable named `MCP_WATCH_` plus the key path in capitals with dots as underscores, and a variable beats the file. `DATABASE_URL`, `REDIS_URL` and `PORT` work too. The daemon takes one option, `--config <path>`. See the [Configuration Reference](docs/deployment/configuration.md) for every key, and note that the file does not expand `${VAR}`.
 
 ### Configuration File
 
@@ -284,12 +287,12 @@ notifications:
     enabled: true
     rate_limit: 30/min
   email:
-    enabled: true
+    enabled: false  # set to true once smtp.host and smtp.from are real
     smtp:
       host: "smtp.example.com"
       port: 587
       username: ""
-      password: ""
+      password: ""  # set MCP_WATCH_SMTP_PASSWORD instead of writing it here
       from: "mcp-notify@example.com"
   webhook:
     enabled: true

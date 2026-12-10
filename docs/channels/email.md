@@ -62,7 +62,7 @@ The windows are fixed. The hourly digest covers the last hour, the daily digest 
 
 ## Server Configuration
 
-Email requires SMTP configuration on the server:
+Email is off by default. Turn it on and give the server an SMTP host and a sender:
 
 ```yaml
 # config.yaml
@@ -73,18 +73,26 @@ notifications:
       host: "smtp.example.com"
       port: 587
       username: "notifications@example.com"
-      password: "${SMTP_PASSWORD}"
-      from: "MCP Watch <notifications@example.com>"
+      from: "MCP Notify <notifications@example.com>"
       tls: true
 ```
 
-### Environment Variable
+With `enabled: true` the daemon refuses to start unless `smtp.host` and a valid `smtp.from` are set, and it names the missing key. With email left off, a notification for an email channel fails with `no sender registered for channel type`.
 
-The daemon reads the SMTP password from `MCP_WATCH_SMTP_PASSWORD`, which overrides the config file. Set the host, port, username and sender in the config file.
+### Environment Variables
+
+Every SMTP setting can come from the environment instead of the file, and the environment wins. Keep the password out of the file:
 
 ```bash
+export MCP_WATCH_NOTIFICATIONS_EMAIL_ENABLED=true
+export MCP_WATCH_SMTP_HOST="smtp.example.com"
+export MCP_WATCH_SMTP_PORT=587
+export MCP_WATCH_SMTP_USERNAME="notifications@example.com"
 export MCP_WATCH_SMTP_PASSWORD="app-password"
+export MCP_WATCH_SMTP_FROM="notifications@example.com"
 ```
+
+`MCP_WATCH_SMTP_*` is shorthand for `MCP_WATCH_NOTIFICATIONS_EMAIL_SMTP_*`. The config file does not expand `${VAR}`, so a placeholder in the file is sent as written.
 
 ## Email Format
 

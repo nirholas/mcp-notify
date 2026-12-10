@@ -104,7 +104,6 @@ docker run -d \
   -p 8080:8080 \
   -e DATABASE_URL="postgres://user:pass@host:5432/db" \
   -e REDIS_URL="redis://host:6379" \
-  -e API_KEY="your-api-key" \
   mcp-notify:latest
 ```
 
@@ -120,10 +119,9 @@ services:
     ports:
       - "8080:8080"
     environment:
-      - DATABASE_URL=${DATABASE_URL}
-      - REDIS_URL=${REDIS_URL}
-      - API_KEY=${API_KEY}
-      - LOG_LEVEL=info
+      - MCP_WATCH_DATABASE_URL=${DATABASE_URL}
+      - MCP_WATCH_REDIS_URL=${REDIS_URL}
+      - MCP_WATCH_LOG_LEVEL=info
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8080/health"]

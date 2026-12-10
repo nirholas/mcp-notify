@@ -6,7 +6,7 @@ icon: material/cog
 
 # Configuration
 
-MCP Notify can be configured via YAML file, environment variables, or command-line flags.
+MCP Notify is configured with a YAML file, environment variables, or both. A variable beats the file, which beats the default. The only command-line option is `--config <path>`. The [Configuration Reference](../deployment/configuration.md) lists every key with its variable and default.
 
 ## Configuration File
 
@@ -33,6 +33,7 @@ registry:
 
 # Database configuration
 database:
+  # Required. Better supplied as MCP_WATCH_DATABASE_URL than written here.
   url: "postgres://user:pass@localhost:5432/mcpwatch?sslmode=disable"
   max_connections: 25
   max_idle_conns: 5
@@ -67,14 +68,15 @@ notifications:
     rate_limit: "30/min"
     retry_attempts: 3
   
+  # Email is off by default. When enabled, smtp.host and smtp.from are required.
   email:
     enabled: true
     smtp:
       host: "smtp.example.com"
       port: 587
       username: "notifications@example.com"
-      password: "${SMTP_PASSWORD}"  # Use env var
-      from: "MCP Watch <notifications@example.com>"
+      # The password is not written here: set MCP_WATCH_SMTP_PASSWORD
+      from: "MCP Notify <notifications@example.com>"
       tls: true
   
   webhook:
@@ -89,7 +91,7 @@ telemetry:
     port: 9090
   tracing:
     enabled: false
-    endpoint: "http://jaeger:14268/api/traces"
+    endpoint: "otel-collector:4318"  # OTLP/HTTP, host:port, required when enabled
     sample_rate: 0.1
 
 # Logging
@@ -106,7 +108,7 @@ A failed notification is stored as `pending` and sent again from the database, s
 
 ## Environment Variables
 
-All configuration options can be set via environment variables with the `MCP_WATCH_` prefix:
+Every key can be set from the environment. The variable is `MCP_WATCH_` plus the key path in capitals, with dots as underscores. A few common ones:
 
 | Environment Variable | Config Path | Default |
 |---------------------|-------------|---------|
@@ -117,17 +119,25 @@ All configuration options can be set via environment variables with the `MCP_WAT
 | `MCP_WATCH_REGISTRY_URL` | `registry.url` | Official registry |
 | `MCP_WATCH_REGISTRY_POLL_INTERVAL` | `registry.poll_interval` | `5m` |
 | `MCP_WATCH_LOG_LEVEL` | `log_level` | `info` |
+| `MCP_WATCH_NOTIFICATIONS_EMAIL_ENABLED` | `notifications.email.enabled` | `false` |
+| `MCP_WATCH_SMTP_HOST` | `notifications.email.smtp.host` | - |
 | `MCP_WATCH_SMTP_PASSWORD` | `notifications.email.smtp.password` | - |
+
+`MCP_WATCH_SMTP_HOST`, `_PORT`, `_USERNAME`, `_PASSWORD`, `_FROM` and `_TLS` are shorthand for `MCP_WATCH_NOTIFICATIONS_EMAIL_SMTP_*`. The full list is in the [Configuration Reference](../deployment/configuration.md).
 
 ### Railway/Heroku Compatibility
 
-These standard environment variables are also supported:
+These standard environment variables are also supported, and the `MCP_WATCH_` name wins when both are set:
 
 | Variable | Description |
 |----------|-------------|
 | `DATABASE_URL` | PostgreSQL connection string |
 | `REDIS_URL` | Redis connection string |
 | `PORT` | HTTP server port |
+
+### Startup checks
+
+The daemon refuses to start, and names the key and variable to fix, when `database.url` is empty, when email is enabled without `smtp.host` or `smtp.from`, when tracing is enabled without an endpoint, or when the metrics port equals the server port. Keys in the file that it does not read are listed on standard error and ignored.
 
 ## CLI Configuration
 
@@ -144,7 +154,7 @@ api_key: "mcpw_<64 hex characters>"
 registry_url: "https://registry.modelcontextprotocol.io"
 
 # Poll interval for watch
-watch_interval: 5m
+default_watch_interval: 5m
 
 no_color: false
 ```
