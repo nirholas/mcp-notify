@@ -10,7 +10,9 @@ All examples use `http://localhost:8080`, the default listen address. Replace it
 GET /api/v1/subscriptions
 ```
 
-Returns every subscription on the instance. No API key is needed, and channel webhook URLs and secrets are masked in the output.
+Requires an API key, sent as `X-API-Key`, `Authorization: Bearer` or `?api_key=`. A key belongs to exactly one subscription, so the list holds that subscription and nothing else: `total` is always 1, and `subscriptions` is empty when `offset` is above 0. A request without a key, or with an unknown key, gets `401`. The endpoint cannot be used to enumerate other callers' subscriptions. Channel webhook URLs and secrets are masked in the output.
+
+A paused subscription can still list itself, so it can find its ID and resume.
 
 ### Query Parameters
 
@@ -248,18 +250,35 @@ POST /api/v1/subscriptions/{id}/test
 
 Requires the subscription's API key.
 
+Sends a real test message through every channel of the subscription. It uses the same sender code as live delivery, so a bad webhook URL, a revoked token or missing SMTP settings shows up here as that channel's error. Each channel gets at most 15 seconds. The test is not stored as a notification and does not change the channel's delivery counters.
+
 ### Response
+
+The status is `200` even when a channel fails. Check `success` and each entry of `results`.
 
 ```json
 {
-  "message": "Test notifications sent",
-  "results": {
-    "9b2f6c1e-0d4a-4f7b-8a5e-3c1d2e4f5a6b": "sent"
-  }
+  "message": "One or more channels failed the test notification",
+  "success": false,
+  "results": [
+    {
+      "channel_id": "9b2f6c1e-0d4a-4f7b-8a5e-3c1d2e4f5a6b",
+      "type": "discord",
+      "success": true
+    },
+    {
+      "channel_id": "4a7d8e90-1b2c-4d3e-8f50-6a7b8c9d0e1f",
+      "type": "slack",
+      "success": false,
+      "error": "slack webhook returned status 404"
+    }
+  ]
 }
 ```
 
-`results` maps each channel id to a status. In the current code this call confirms the subscription's channels exist and reports each as `sent`; it does not push a message to Discord, Slack or the other services. To check that a webhook URL accepts deliveries, use [`POST /api/v1/webhooks/test`](webhooks.md#testing-webhooks).
+`503` means the daemon process has no notification dispatcher (the API is running without one). A subscription with no channels returns `success: true` with an empty `results` array.
+
+To check a webhook URL before you create a subscription, use [`POST /api/v1/webhooks/test`](webhooks.md#testing-webhooks).
 
 ---
 

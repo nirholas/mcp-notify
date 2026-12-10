@@ -40,7 +40,7 @@ Every method takes a `context.Context` first and returns an error. Requests send
 
 | Method | Request | Returns |
 |--------|---------|---------|
-| `ListChanges(ctx, params)` | `GET /api/v1/changes` with `since` and `limit` honoured by the daemon | `*ListChangesResponse` |
+| `ListChanges(ctx, params)` | `GET /api/v1/changes` with `since`, `server`, `type` and `limit` | `*ListChangesResponse` |
 | `GetChange(ctx, id)` | `GET /api/v1/changes/{id}` | `*Change` |
 
 `params` may be `nil`. `Since` is sent as RFC 3339, `Limit` only when greater than zero. The daemon defaults to the last 24 hours and 100 results, with a maximum of 500.
@@ -56,13 +56,13 @@ Every method takes a `context.Context` first and returns an error. Requests send
 | Method | Request | Returns |
 |--------|---------|---------|
 | `CreateSubscription(ctx, req)` | `POST /api/v1/subscriptions` | `*CreateSubscriptionResponse` (includes `APIKey`) |
-| `ListSubscriptions(ctx)` | `GET /api/v1/subscriptions` | `*ListSubscriptionsResponse` |
+| `ListSubscriptions(ctx)` | `GET /api/v1/subscriptions` (needs the key, returns only that key's subscription) | `*ListSubscriptionsResponse` |
 | `GetSubscription(ctx, id)` | `GET /api/v1/subscriptions/{id}` | `*Subscription` |
 | `UpdateSubscription(ctx, id, req)` | `PUT /api/v1/subscriptions/{id}` | `*Subscription` |
 | `DeleteSubscription(ctx, id)` | `DELETE /api/v1/subscriptions/{id}` | `error` |
 | `PauseSubscription(ctx, id)` | `POST /api/v1/subscriptions/{id}/pause` | `*Subscription` |
 | `ResumeSubscription(ctx, id)` | `POST /api/v1/subscriptions/{id}/resume` | `*Subscription` |
-| `TestSubscription(ctx, id)` | `POST /api/v1/subscriptions/{id}/test` | `error` |
+| `TestSubscription(ctx, id)` | `POST /api/v1/subscriptions/{id}/test`. Sends a real message through each channel. The error names every channel that failed | `error` |
 
 `id` is the subscription UUID and is path-escaped for you. Calls on a single subscription need `WithAPIKey` with that subscription's key.
 

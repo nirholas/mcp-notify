@@ -70,7 +70,7 @@ All types are in package `client` and carry the JSON tags shown. Fields marked `
 | Type | Fields |
 |------|--------|
 | `CreateSubscriptionResponse` | embeds `Subscription`, plus `APIKey string` |
-| `ListSubscriptionsResponse` | `Subscriptions []Subscription`, `TotalCount int` |
+| `ListSubscriptionsResponse` | `Subscriptions []Subscription`, `TotalCount int` (the daemon's `total`, always 1 for a key) |
 | `ListServersResponse` | `Servers []Server`, `TotalCount int` |
 | `ListChangesResponse` | `Changes []Change`, `TotalCount int`, `NextCursor string` (the daemon sets neither a cursor nor pages) |
 

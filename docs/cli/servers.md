@@ -31,6 +31,6 @@ mcp-notify-cli servers show "io.github.example/my-server"
 mcp-notify-cli servers history "io.github.example/my-server"
 ```
 
-## Known issue
+## Notes
 
-`history` requests `GET /api/v1/changes?server=<name>`. The daemon ignores the `server` parameter and returns its recent changes for every server. For one server's history call `GET /api/v1/servers/{name}/changes` (see the [servers API](../api/servers.md)).
+`history` requests `GET /api/v1/changes?server=<name>`. The daemon filters by that exact server name and, without a `since`, returns every change it has recorded for it, newest first, up to 100.

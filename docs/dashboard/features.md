@@ -23,15 +23,15 @@ Calls on a single subscription need that subscription's API key. Paste it on the
 - Change type: all, new, updated or removed.
 - Server filter, which can also be set with a `?server=` query string.
 
-The daemon's `GET /api/v1/changes` honours only `since` and `limit`. The change type and server filters are sent as query parameters but the daemon ignores them, so they do not narrow the list until the daemon supports them.
+The daemon's `GET /api/v1/changes` honours `since`, `limit`, `type` and `server`, so all three filters narrow the list.
 
 ## Subscriptions
 
 - Create and edit a subscription with a form: name, filters and notification channels.
-- Pause, resume, send a test and delete from each subscription card. The test button calls `POST /api/v1/subscriptions/{id}/test`, which currently only marks channels as sent and delivers nothing.
+- Pause, resume, send a test and delete from each subscription card. The test button calls `POST /api/v1/subscriptions/{id}/test`, which sends a real message through each channel and reports each channel's result.
 - Copy the API key when a subscription is created.
 
-The page loads `GET /api/v1/subscriptions`. That list is not scoped to your key, so it shows every subscription on the instance. Restrict the route at your reverse proxy if the dashboard is exposed to people you do not trust.
+The page loads `GET /api/v1/subscriptions`, which needs the API key from Settings and returns only that key's subscription. Without a key the page shows an authentication error until you paste one.
 
 ## Servers
 

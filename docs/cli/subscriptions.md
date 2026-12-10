@@ -34,7 +34,7 @@ Wherever a command takes `[subscription-id]`, you can pass a name you saved with
 mcp-notify-cli config set api_key mcpw_<64 hex characters>
 ```
 
-`list` sends no key that the daemon checks.
+`list` needs the key too. The daemon returns only the subscription that the key belongs to, so the list holds one entry. Without a key it fails with `401`.
 
 ## Examples
 

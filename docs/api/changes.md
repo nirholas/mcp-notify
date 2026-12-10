@@ -14,10 +14,12 @@ GET /api/v1/changes
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `since` | string | 24 hours ago | RFC 3339 timestamp (`2026-01-01T00:00:00Z`). Only changes detected after it. A malformed value returns 400 |
-| `limit` | integer | 100 | Maximum results (1-500) |
+| `since` | string | 24 hours ago, or no limit when `server` is set | RFC 3339 timestamp (`2026-01-01T00:00:00Z`). Only changes detected after it. A malformed value returns 400 |
+| `server` | string | none | Exact server name. Only that server's changes |
+| `type` | string | none | `new`, `updated` or `removed`. Any other value returns 400 |
+| `limit` | integer | 100 | Maximum results (1-500). Values outside the range become 100 |
 
-Changes come back newest first. There is no offset or cursor: page by moving `since` forward. Filtering by change type or server happens client-side, or per server with [`/servers/{name}/changes`](servers.md#server-change-history).
+Changes come back newest first. There is no offset or cursor: page by moving `since` forward. The `server` and `type` filters run on the server and combine with `since` and `limit`. The `limit` applies after the filters. A per-server history is also available at [`/servers/{name}/changes`](servers.md#server-change-history).
 
 ### Response
 

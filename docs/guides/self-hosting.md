@@ -202,7 +202,7 @@ CREATE USER mcpwatch WITH PASSWORD 'your-password';
 GRANT ALL PRIVILEGES ON DATABASE mcpwatch TO mcpwatch;
 ```
 
-Migrations run automatically on startup.
+On every start the daemon creates any missing tables and indexes (`CREATE TABLE IF NOT EXISTS`). It does not alter existing tables. See [database](../architecture/database.md) before mixing this with the goose migration files.
 
 ### Redis
 

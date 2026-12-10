@@ -50,7 +50,7 @@ func main() {
 
 ## Authentication
 
-Create, list, `changes`, `servers` and `stats` calls need no key. Calls on one subscription (`GetSubscription`, `UpdateSubscription`, `DeleteSubscription`, `PauseSubscription`, `ResumeSubscription`, `TestSubscription`) need that subscription's key:
+`CreateSubscription`, `changes`, `servers` and `stats` calls need no key. `ListSubscriptions` and the calls on one subscription (`GetSubscription`, `UpdateSubscription`, `DeleteSubscription`, `PauseSubscription`, `ResumeSubscription`, `TestSubscription`) need that subscription's key:
 
 ```go
 c := client.New("http://localhost:8080", client.WithAPIKey("mcpw_<64 hex characters>"))
@@ -63,7 +63,6 @@ The key is sent as the `X-API-Key` header. `CreateSubscription` returns the key 
 The client was written ahead of the server in a few places. Until they are fixed:
 
 - `SearchServers` calls `/api/v1/servers/search`, which the daemon does not serve. Use `ListServers` and filter locally.
-- `ListChangesParams.Server` and `Type` are sent as `server` and `type`. The daemon ignores them.
 - `Stats` expects `total_servers`, `changes_today` and `changes_this_week`. The daemon returns `server_count`, `changes_last_24h` and others, so those fields stay zero. Read the raw response if you need the others.
 - `ListServersResponse.TotalCount` reads `total_count`, but the daemon returns `count`, so it stays zero. Use `len(resp.Servers)`.
 - `PauseSubscription` and `ResumeSubscription` decode the reply as a `Subscription`, but the daemon returns only `{"status": "paused"}` or `{"status": "active"}`. The call succeeds and the returned struct is mostly empty.
