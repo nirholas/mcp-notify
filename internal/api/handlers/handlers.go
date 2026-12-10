@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -454,10 +455,14 @@ func (h *Handlers) ListChanges(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// The store applies the limit before the type filter, so a type filter
-	// reads the maximum page and trims to the requested limit afterwards.
+	namespace := strings.TrimSpace(r.URL.Query().Get("namespace"))
+	keywords := types.SplitKeywords(r.URL.Query().Get("keywords"))
+
+	// The store applies the limit before the type, namespace and keyword
+	// filters, so any of them reads the maximum page and trims to the
+	// requested limit afterwards.
 	fetch := limit
-	if typeFilter != "" {
+	if typeFilter != "" || namespace != "" || len(keywords) > 0 {
 		fetch = maxChangesLimit
 	}
 
@@ -482,6 +487,12 @@ func (h *Handlers) ListChanges(w http.ResponseWriter, r *http.Request) {
 		if typeFilter != "" && c.ChangeType != typeFilter {
 			continue
 		}
+		if namespace != "" && !types.MatchNamespace(c.ServerName, namespace) {
+			continue
+		}
+		if len(keywords) > 0 && !types.MatchKeywords(c.ServerName, serverDescription(&c), keywords) {
+			continue
+		}
 		filtered = append(filtered, c)
 		if len(filtered) == limit {
 			break
@@ -493,6 +504,13 @@ func (h *Handlers) ListChanges(w http.ResponseWriter, r *http.Request) {
 		Changes:    changes,
 		TotalCount: len(changes),
 	})
+}
+
+func serverDescription(c *types.Change) string {
+	if c.Server == nil {
+		return ""
+	}
+	return c.Server.Description
 }
 
 // GetChange returns a single change.

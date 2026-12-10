@@ -386,3 +386,76 @@ func TestListChangesForAServerWithoutSinceReturnsItsWholeHistory(t *testing.T) {
 	_, windowed := listChanges(t, srv, "?server=io.example/maps&since="+time.Now().UTC().Add(-time.Hour).Format(time.RFC3339))
 	assert.Empty(t, windowed.Changes, "an explicit since still narrows a server's history")
 }
+
+func namespaceFixture(t *testing.T) *Server {
+	t.Helper()
+	db := NewMockDatabase()
+	now := time.Now().UTC()
+	seed := []struct {
+		server, description string
+	}{
+		{"io.github.acme/swap-tool", "Token swap and DeFi routing"},
+		{"io.github.acme/notes", "A note taking server"},
+		{"io.github.other/swap", "Another swap server"},
+		{"com.example/files", "File access with DeFi extras"},
+		{"com.example/nodescription", ""},
+	}
+	for i, c := range seed {
+		change := &types.Change{
+			ID:         uuid.New(),
+			ServerName: c.server,
+			ChangeType: types.ChangeTypeNew,
+			DetectedAt: now.Add(-time.Duration(i) * time.Minute),
+			Server:     &types.Server{Name: c.server, Description: c.description},
+		}
+		require.NoError(t, db.SaveChange(context.Background(), change))
+	}
+	return NewServer(Config{Database: db, Cache: NewMockCache(), SubscriptionMgr: subscription.NewManager(db, NewMockCache())})
+}
+
+func changeNames(body types.ChangesResponse) []string {
+	names := make([]string, 0, len(body.Changes))
+	for _, c := range body.Changes {
+		names = append(names, c.ServerName)
+	}
+	return names
+}
+
+func TestListChangesFiltersByNamespace(t *testing.T) {
+	srv := namespaceFixture(t)
+
+	_, body := listChanges(t, srv, "?namespace=io.github.acme")
+	assert.ElementsMatch(t, []string{"io.github.acme/swap-tool", "io.github.acme/notes"}, changeNames(body),
+		"a plain namespace matches the servers published under it and nothing else")
+
+	_, body = listChanges(t, srv, "?namespace=io.github.*")
+	assert.Len(t, body.Changes, 3, "a trailing * matches every namespace with that prefix")
+
+	_, body = listChanges(t, srv, "?namespace=io.github.ac")
+	assert.Empty(t, body.Changes, "a namespace is not a name prefix")
+
+	_, body = listChanges(t, srv, "?namespace=io.github.acme/notes")
+	assert.Equal(t, []string{"io.github.acme/notes"}, changeNames(body), "a full server name matches that server")
+}
+
+func TestListChangesFiltersByKeywords(t *testing.T) {
+	srv := namespaceFixture(t)
+
+	_, body := listChanges(t, srv, "?keywords=defi")
+	assert.ElementsMatch(t, []string{"io.github.acme/swap-tool", "com.example/files"}, changeNames(body),
+		"keywords match the description, ignoring case")
+
+	_, body = listChanges(t, srv, "?keywords=notes,files")
+	assert.ElementsMatch(t, []string{"io.github.acme/notes", "com.example/files"}, changeNames(body),
+		"keywords match the name too, and any one keyword is enough")
+
+	_, body = listChanges(t, srv, "?keywords=swap&namespace=io.github.other")
+	assert.Equal(t, []string{"io.github.other/swap"}, changeNames(body), "filters combine")
+}
+
+func TestListChangesFilterIsAppliedBeforeTheLimit(t *testing.T) {
+	_, body := listChanges(t, namespaceFixture(t), "?namespace=com.example&limit=1")
+	require.Len(t, body.Changes, 1)
+	assert.Equal(t, "com.example/files", body.Changes[0].ServerName,
+		"the limit counts matches, not rows read before filtering")
+}

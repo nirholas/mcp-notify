@@ -220,7 +220,11 @@ GET /api/v1/changes
 | Parameter | Type | Description |
 |-----------|------|-------------|
 | `since` | RFC 3339 timestamp | Only changes detected after this time. Default: the last 24 hours. A malformed value returns 400 |
-| `limit` | integer | Max results (default 100, max 500) |
+| `server` | string | Exact server name |
+| `type` | string | `new`, `updated` or `removed` |
+| `namespace` | string | Namespace (`io.github.acme`) or glob (`io.github.*`) |
+| `keywords` | string | Comma-separated, matched against name and description, any one is enough |
+| `limit` | integer | Max results (default 100, max 500), applied after the filters |
 
 **Response (200 OK):**
 

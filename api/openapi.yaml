@@ -343,7 +343,9 @@ paths:
       description: |
         Changes the daemon has detected, newest first. No authentication.
         Without `since` the window is the last 24 hours. With `server`, only
-        that server's changes are returned. With `type`, only that kind.
+        that server's changes are returned. With `type`, only that kind. With
+        `namespace` or `keywords`, only matching servers. All filters combine
+        and the limit applies after them.
       operationId: listChanges
       tags: [changes]
       parameters:
@@ -364,6 +366,20 @@ paths:
           schema:
             type: string
             enum: [new, updated, removed]
+        - name: namespace
+          in: query
+          description: |
+            A namespace such as `io.github.acme`, which matches every
+            `io.github.acme/...` server and the one named exactly that, or a
+            glob over the whole name such as `io.github.*` or `*-mcp`. Not a
+            bare prefix match.
+          schema:
+            type: string
+        - name: keywords
+          in: query
+          description: Comma-separated. A change is kept if its server name or description contains any keyword, ignoring case.
+          schema:
+            type: string
         - name: limit
           in: query
           description: Values outside 1 to 500 become 100.
