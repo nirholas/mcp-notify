@@ -8,7 +8,7 @@ MCP Notify is a monitoring and notification service for the Model Context Protoc
 
 ### Is MCP Notify free?
 
-The open-source version is free to self-host. We also offer a hosted service with free and paid tiers.
+There is nothing to buy: you run MCP Notify yourself (the CLI and MCP server need no database; the daemon needs PostgreSQL). The repository contains no pricing and no hosted service. The source is public but the LICENSE file reserves all rights, so check it before reuse.
 
 ### How often does it check for changes?
 
@@ -26,9 +26,7 @@ By default, the registry is polled every 5 minutes. This is configurable in self
 
 ### How many subscriptions can I create?
 
-Self-hosted: Unlimited
-Hosted free tier: 5 subscriptions
-Hosted paid tiers: Varies by plan
+There is no built-in subscription cap in the self-hosted daemon.
 
 ### Can I have multiple channels per subscription?
 

@@ -8,16 +8,17 @@ Stay informed about changes to the Model Context Protocol registry. Get instant 
 
 The MCP ecosystem is growing rapidly. New servers, tools, and integrations are being published every day. Keeping track of changes manually is impossible.
 
-**MCP Notify** monitors the official MCP Registry and delivers notifications through your preferred channels — Discord, Slack, email, webhooks, Telegram, or Microsoft Teams.
+**MCP Notify** monitors the official MCP Registry and delivers notifications through your preferred channels - Discord, Slack, email, webhooks, Telegram, or Microsoft Teams.
 
 ### Get Started in Minutes
 
 ```bash
-# Quick start with Docker
-docker run -d -p 8080:8080 ghcr.io/nirholas/mcp-notify
+# Install the CLI (needs Go 1.26+) and list what changed in the last 6 hours
+go install github.com/nirholas/mcp-notify/cmd/mcp-notify-cli@latest
+mcp-notify-cli changes --since 6h --limit 10
 ```
 
-Or use our hosted service at [watch.mcpregistry.dev](https://watch.mcpregistry.dev)
+For the full stack with PostgreSQL, clone the repository and run `docker compose up -d`.
 
 ---
 
@@ -27,12 +28,12 @@ Or use our hosted service at [watch.mcpregistry.dev](https://watch.mcpregistry.d
 
 Receive alerts where you work:
 
-- **Discord** — Rich embed messages in your server
-- **Slack** — Block Kit formatted notifications
-- **Email** — HTML and digest options
-- **Webhooks** — Integrate with any system
-- **Telegram** — Bot notifications to channels
-- **Microsoft Teams** — Adaptive Cards
+- **Discord** - Rich embed messages in your server
+- **Slack** - Block Kit formatted notifications
+- **Email** - HTML and digest options
+- **Webhooks** - Integrate with any system
+- **Telegram** - Bot notifications to channels
+- **Microsoft Teams** - Adaptive Cards
 
 ### 🎯 Smart Filtering
 

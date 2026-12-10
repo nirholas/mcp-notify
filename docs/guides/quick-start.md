@@ -2,44 +2,7 @@
 
 Get MCP Notify running in under 5 minutes.
 
-## Option 1: Use the Hosted Service (Fastest)
-
-The easiest way to start is using our hosted service at `watch.mcpregistry.dev`.
-
-### Step 1: Create an Account
-
-```bash
-# Create account and get API key
-curl -X POST https://watch.mcpregistry.dev/api/v1/auth/register \
-  -H "Content-Type: application/json" \
-  -d '{"email": "you@example.com"}'
-```
-
-You'll receive an API key via email.
-
-### Step 2: Create Your First Subscription
-
-```bash
-curl -X POST https://watch.mcpregistry.dev/api/v1/subscriptions \
-  -H "Content-Type: application/json" \
-  -H "X-API-Key: your-api-key" \
-  -d '{
-    "name": "All MCP Updates",
-    "channels": [{
-      "type": "email",
-      "config": {
-        "email": "you@example.com",
-        "digest": "daily"
-      }
-    }]
-  }'
-```
-
-Done! You'll receive daily emails about new MCP servers.
-
----
-
-## Option 2: Using Docker (Self-Hosted)
+## Option 1: Using Docker (Self-Hosted)
 
 ### Prerequisites
 
@@ -79,7 +42,7 @@ Expected response:
 
 ---
 
-## Option 3: Using the CLI
+## Option 2: Using the CLI
 
 ### Install
 
