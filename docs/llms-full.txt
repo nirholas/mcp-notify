@@ -1,0 +1,80 @@
+# MCP Notify
+
+> MCP Notify is a set of Go tools that watch the official MCP Registry (https://registry.modelcontextprotocol.io) and tell you when MCP servers are added, updated or removed. It sends alerts to Discord, Slack, email, Telegram, Microsoft Teams, signed webhooks and RSS/Atom feeds. It ships a CLI, an MCP server for AI assistants, a REST API daemon and a Go client.
+
+Source: https://github.com/nirholas/mcp-notify
+Docs: https://mcp-notify.modelcontextprotocol.name/
+Author: nirholas
+Language: Go (go.mod declares Go 1.26)
+License: all rights reserved, see the LICENSE file in the repository (not an open-source license)
+
+## What is in the repository
+
+| Binary | Command path | What it does |
+|--------|--------------|--------------|
+| mcp-notify-cli | cmd/mcp-notify-cli | CLI. Lists recent registry changes, searches and shows servers, watches for changes, manages subscriptions. Works without a database by talking straight to the registry. |
+| mcp-notify-mcp | cmd/mcp-notify-mcp | MCP server over stdio for AI assistants. Four read-only tools: search_servers, get_server, list_servers, get_stats. |
+| mcp-notify | cmd/mcp-notify | Daemon with REST API, poller, differ and notification dispatcher. Needs PostgreSQL 15+; Redis 7+ is optional. |
+
+## Install and first run (no database)
+
+Requires Go 1.26 or newer.
+
+    go install github.com/nirholas/mcp-notify/cmd/mcp-notify-cli@latest
+    mcp-notify-cli changes --since 6h --limit 10
+    mcp-notify-cli servers search filesystem --limit 5
+    mcp-notify-cli servers show ac.compare/air-conditioners
+    mcp-notify-cli watch --filter "defi,blockchain" --output json
+
+`changes` prints a note that it could not reach a local API and then falls back to direct registry access. That is expected when no daemon is running.
+
+## Use it from an AI assistant
+
+    go install github.com/nirholas/mcp-notify/cmd/mcp-notify-mcp@latest
+
+MCP client configuration (stdio):
+
+    { "mcpServers": { "mcp-notify": { "command": "mcp-notify-mcp" } } }
+
+Tools: search_servers (query, optional limit), get_server (exact name), list_servers, get_stats. The environment variable MCP_WATCH_REGISTRY_URL points the server at a different registry.
+
+A hosted gateway also exposes a smaller MCP surface (list_mcp_servers, search_mcp_servers) over Streamable HTTP at https://modelcontextprotocol.name/mcp/mcp-notify. It is run by the modelcontextprotocol.name gateway, not by this repository.
+
+## Run the full stack (self-hosted)
+
+    git clone https://github.com/nirholas/mcp-notify.git
+    cd mcp-notify
+    cp config.example.yaml config.yaml
+    docker compose up -d
+
+The compose file builds the image from the local Dockerfile and starts the API on port 8080 (health at /health, readiness at /ready, OpenAPI spec at /api/docs), metrics on 9090, PostgreSQL and Redis. No prebuilt container image or Helm chart repository is published. The Helm chart lives in deploy/helm/mcp-notify.
+
+## Notification channels
+
+Discord, Slack, email (immediate, hourly, daily or weekly digests), generic webhooks (HMAC-SHA256 signed), RSS and Atom feeds, Telegram and Microsoft Teams. Subscriptions can filter by namespace pattern, keyword and change type (new, updated, removed).
+
+## REST API (daemon)
+
+Base path /api/v1. Subscriptions: POST/GET /subscriptions, GET/PUT/DELETE /subscriptions/{id}, POST /subscriptions/{id}/pause, /resume and /test. Changes: GET /changes, GET /changes/{id}. Servers: GET /servers, GET /servers/{name}. Feeds: GET /feeds/rss, GET /feeds/atom. Stats: GET /stats. Full spec: api/openapi.yaml.
+
+## Configuration
+
+The daemon reads config.yaml (see config.example.yaml) and environment variables prefixed MCP_WATCH_ with dots replaced by underscores. Examples from .env.example: MCP_WATCH_DATABASE_URL (required), MCP_WATCH_REDIS_URL, MCP_WATCH_SERVER_PORT (default 8080), MCP_WATCH_REGISTRY_URL (default https://registry.modelcontextprotocol.io), MCP_WATCH_REGISTRY_POLL_INTERVAL (default 5m, minimum 30s), MCP_WATCH_LOG_LEVEL.
+
+## FAQ
+
+What is MCP Notify? A Go toolkit that monitors the official MCP Registry and alerts you when servers change.
+
+Is it free? The repository contains no pricing or paid tier. The source is public, but the LICENSE file reserves all rights, so check it before reuse.
+
+Does it need an API key? The CLI and the MCP server need none; they call the public registry. The daemon needs a PostgreSQL database.
+
+How do I add it to Claude or another MCP client? Install mcp-notify-mcp with go install and add the stdio entry shown above.
+
+## Links
+
+- README: https://github.com/nirholas/mcp-notify/blob/main/README.md
+- Documentation site: https://mcp-notify.modelcontextprotocol.name/
+- MCP server tools: https://mcp-notify.modelcontextprotocol.name/mcp-server/tools/
+- Notification channels: https://mcp-notify.modelcontextprotocol.name/channels/
+- Security policy: https://github.com/nirholas/mcp-notify/blob/main/SECURITY.md

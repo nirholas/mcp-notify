@@ -1,0 +1,31 @@
+# MCP Notify
+
+> MCP Notify is a set of Go tools that watch the official MCP Registry (registry.modelcontextprotocol.io) and alert you when MCP servers are added, updated or removed, through Discord, Slack, email, Telegram, Microsoft Teams, signed webhooks or RSS. It ships a CLI (mcp-notify-cli), an MCP server for AI assistants (mcp-notify-mcp), a REST API daemon (mcp-notify, needs PostgreSQL) and a Go client.
+
+## Start here
+
+- [Getting started](https://mcp-notify.modelcontextprotocol.name/getting-started/): install and first run
+- [Try it without a database](https://mcp-notify.modelcontextprotocol.name/getting-started/try-it-without-a-database/): CLI, MCP server and webhook receiver in minutes
+- [Quick start](https://mcp-notify.modelcontextprotocol.name/getting-started/quickstart/): first notification
+
+## MCP server
+
+- [Overview](https://mcp-notify.modelcontextprotocol.name/mcp-server/)
+- [Setup](https://mcp-notify.modelcontextprotocol.name/mcp-server/setup/): install and smoke test
+- [Tools reference](https://mcp-notify.modelcontextprotocol.name/mcp-server/tools/): search_servers, get_server, list_servers, get_stats
+- [Claude Desktop](https://mcp-notify.modelcontextprotocol.name/mcp-server/claude-desktop/)
+
+## Reference
+
+- [CLI](https://mcp-notify.modelcontextprotocol.name/cli/)
+- [Notification channels](https://mcp-notify.modelcontextprotocol.name/channels/)
+- [REST API](https://mcp-notify.modelcontextprotocol.name/api/)
+- [Go SDK](https://mcp-notify.modelcontextprotocol.name/sdk/)
+- [Deployment](https://mcp-notify.modelcontextprotocol.name/deployment/)
+- [Architecture](https://mcp-notify.modelcontextprotocol.name/architecture/)
+
+## Optional
+
+- [Full text for LLMs](https://mcp-notify.modelcontextprotocol.name/llms-full.txt)
+- [Source code](https://github.com/nirholas/mcp-notify)
+- [Security policy](https://github.com/nirholas/mcp-notify/blob/main/SECURITY.md)

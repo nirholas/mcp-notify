@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+
+{% block extrahead %}
+  {{ super() }}
+  {% if page and page.is_homepage %}
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "WebSite",
+        "@id": "{{ config.site_url }}#website",
+        "name": "{{ config.site_name }}",
+        "url": "{{ config.site_url }}",
+        "description": {{ config.site_description | tojson }},
+        "inLanguage": "en"
+      },
+      {
+        "@type": "SoftwareSourceCode",
+        "@id": "{{ config.site_url }}#software",
+        "name": "MCP Notify",
+        "description": {{ page.meta.description | tojson }},
+        "url": "{{ config.site_url }}",
+        "codeRepository": "https://github.com/nirholas/mcp-notify",
+        "programmingLanguage": "Go",
+        "runtimePlatform": "Linux, macOS, Windows",
+        "author": {
+          "@type": "Person",
+          "name": "nirholas",
+          "url": "https://github.com/nirholas"
+        },
+        "isPartOf": { "@id": "{{ config.site_url }}#website" }
+      }
+    ]
+  }
+  </script>
+  {% endif %}
+{% endblock %}

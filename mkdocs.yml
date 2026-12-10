@@ -1,6 +1,6 @@
 site_name: MCP Notify
 site_url: !ENV [SITE_URL, 'https://mcp-notify.modelcontextprotocol.name/']
-site_description: Real-time notifications for MCP Registry changes — Monitor, track, and get alerted when MCP servers are added, updated, or removed
+site_description: MCP Notify watches the official MCP Registry and alerts you through Discord, Slack, email, Telegram, Teams, webhooks or RSS when MCP servers are added, updated or removed.
 site_author: nirholas
 
 repo_name: nirholas/mcp-notify
@@ -72,6 +72,12 @@ theme:
   
   logo: assets/logo.svg
   favicon: assets/favicon.svg
+
+exclude_docs: |
+  /templates/
+  /overrides/
+  .*
+  !/.well-known/
 
 plugins:
   - search:
@@ -295,7 +301,7 @@ extra_javascript:
   - https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js
 
 copyright: >
-  Copyright &copy; 2024-2026 nirholas –
+  Copyright &copy; 2024-2026 nirholas |
   <a href="#__consent">Change cookie settings</a>
 
 watch:

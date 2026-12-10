@@ -1,6 +1,6 @@
 ---
-title: MCP Notify
-description: Real-time notifications for MCP Registry changes
+title: Monitor the MCP Registry for new, updated and removed servers
+description: MCP Notify watches the official MCP Registry and alerts you via Discord, Slack, email, Telegram, Teams, webhooks or RSS when servers are added, updated or removed.
 hide:
   - navigation
   - toc
@@ -184,10 +184,10 @@ go install github.com/nirholas/mcp-notify/cmd/mcp-notify-cli@latest
 # Watch for changes in real-time
 mcp-notify-cli watch
 
-# Create a Discord subscription
-mcp-notify-cli subscribe discord \
-  --webhook-url "https://discord.com/api/webhooks/..." \
-  --name "My MCP Alerts"
+# Subscribe a Discord webhook (needs a running mcp-notify daemon)
+mcp-notify-cli subscribe \
+  --discord-webhook "https://discord.com/api/webhooks/..." \
+  --filter "defi,blockchain"
 ```
 
   <p style="text-align: center; margin-top: 2rem;">
