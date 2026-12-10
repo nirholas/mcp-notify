@@ -16,7 +16,7 @@ mcp-notify-cli watch [flags]
 | Flag | Description | Default |
 |------|-------------|---------|
 | `--filter <list>` | Comma-separated keywords. A change is shown if its server name or description contains any of them (case-insensitive) | none |
-| `--namespace <pattern>` | Only show servers whose name starts with the pattern (`*` is a wildcard) | none |
+| `--namespace <pattern>` | Only show servers in this namespace (`io.github.acme` matches `io.github.acme/...`; `*` is a wildcard, for example `io.github.*`) | none |
 | `--interval <duration>` | Polling interval. Same duration syntax as `changes --since`. The minimum is 30 seconds | `1m` |
 
 ## Behaviour

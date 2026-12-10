@@ -14,6 +14,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- `mcp-notify-cli subscriptions pause`, `resume` and `logs` called routes the daemon does not have. They now call `POST /subscriptions/{id}/pause`, `POST /subscriptions/{id}/resume` and `GET /subscriptions/{id}/notifications`, with end-to-end tests that run the built CLI against the real API and store.
+- `GET /api/v1/changes` applies `namespace` and `keywords` (it silently ignored them, so `mcp-notify-cli changes --namespace/--keywords` returned unfiltered results). The CLI escapes the values it sends. `--namespace` means a namespace (`io.github.acme` matches `io.github.acme/...`) or a glob (`io.github.*`), the same in API and direct-registry modes, instead of a regular-expression prefix.
+- `mcp-notify-cli subscribe --telegram` now requires `--telegram-bot-token`. The daemon has no bot token of its own, so a channel without one could never deliver.
 - Channel URLs, secrets and bot tokens were being stored masked. `ChannelConfig` redacted itself when marshalled to JSON, so the database, the CLI's create request and the Go client all sent values such as `https://hooks.sl...abcde` and every real delivery went to a mangled URL. Marshalling is now faithful and redaction is applied only to channels served in API responses.
 
 - Registry client now reads the current MCP Registry response format. `mcp-notify-cli servers`, `changes` and `watch` printed empty server records, and `servers show` and the REST `/servers/{name}` handler could not find any server.

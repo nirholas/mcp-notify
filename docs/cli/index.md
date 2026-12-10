@@ -95,7 +95,4 @@ mcp-notify-cli completion powershell | Out-String | Invoke-Expression
 
 These come from reading the current source and are worth knowing before you script against the CLI:
 
-- `subscriptions pause` and `resume` call `PATCH /api/v1/subscriptions/{id}/status`, which the daemon does not route (it serves `POST .../pause` and `POST .../resume`). Use the REST endpoints directly until the CLI is fixed.
-- `subscriptions logs` calls `GET /api/v1/subscriptions/{id}/logs` and expects a `{"logs": [...]}` body. The daemon serves `GET .../notifications` and returns a bare array. Use the REST endpoint directly.
-- The `--namespace` and `--keywords` flags of `changes` send query parameters the daemon ignores, so the daemon returns its newest changes unfiltered. Filter the JSON output with `jq` instead. `servers history` works: the daemon filters by server name.
 - `-o` defaults to `table` on the command line, so `default_output` in the config file never takes effect. Pass `-o` explicitly.

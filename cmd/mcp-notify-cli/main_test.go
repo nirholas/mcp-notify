@@ -3,9 +3,11 @@ package main
 import (
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -93,4 +95,23 @@ func TestSearchServersUsesRegistrySideSearch(t *testing.T) {
 	assert.Equal(t, "weather", gotSearch, "the registry does the matching instead of the CLI downloading everything")
 	require.Len(t, servers, 1)
 	assert.Equal(t, "io.example/weather", servers[0].Name)
+}
+
+func TestChangesRequestEscapesFilters(t *testing.T) {
+	var got url.Values
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.URL.Query()
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"changes":[],"total_count":0}`))
+	}))
+	t.Cleanup(srv.Close)
+	cliConfig = &config.CLIConfig{APIEndpoint: srv.URL}
+	t.Cleanup(func() { cliConfig = nil })
+
+	_, err := fetchChangesFromAPI(time.Now().Add(-time.Hour), "io.x&limit=1", []string{"a b", "c&d"}, 7)
+	require.NoError(t, err)
+
+	assert.Equal(t, "io.x&limit=1", got.Get("namespace"), "a namespace containing & stays one value")
+	assert.Equal(t, "a b,c&d", got.Get("keywords"))
+	assert.Equal(t, "7", got.Get("limit"))
 }

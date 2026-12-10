@@ -22,7 +22,8 @@ This is a single command with flags. It does not take a channel type as an argum
 | `--slack-webhook <url>` | Add a Slack channel |
 | `--webhook <url>` | Add a generic webhook channel (method `POST`) |
 | `--email <address>` | Add an email channel |
-| `--telegram <chat-id>` | Add a Telegram channel. The bot token must be configured on the daemon |
+| `--telegram <chat-id>` | Add a Telegram channel. Needs `--telegram-bot-token` |
+| `--telegram-bot-token <token>` | Token of the bot (from @BotFather) that sends to the `--telegram` chat. The daemon holds no bot token of its own, so each Telegram channel stores one |
 | `--teams-webhook <url>` | Add a Microsoft Teams channel |
 | `--filter <list>` | Comma-separated keywords to match |
 | `--namespace <pattern>` | One namespace pattern to match |

@@ -12,8 +12,8 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
-	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -260,17 +260,16 @@ func runChanges(cmd *cobra.Command, args []string) error {
 
 func fetchChangesFromAPI(since time.Time, namespace string, keywords []string, limit int) ([]types.Change, error) {
 	client := getAPIClient()
-	endpoint := fmt.Sprintf("%s/api/v1/changes?since=%s&limit=%d",
-		getAPIEndpoint(),
-		since.Format(time.RFC3339),
-		limit)
-
+	query := url.Values{}
+	query.Set("since", since.Format(time.RFC3339))
+	query.Set("limit", strconv.Itoa(limit))
 	if namespace != "" {
-		endpoint += "&namespace=" + namespace
+		query.Set("namespace", namespace)
 	}
 	if len(keywords) > 0 {
-		endpoint += "&keywords=" + strings.Join(keywords, ",")
+		query.Set("keywords", strings.Join(keywords, ","))
 	}
+	endpoint := fmt.Sprintf("%s/api/v1/changes?%s", getAPIEndpoint(), query.Encode())
 
 	req, err := http.NewRequest("GET", endpoint, nil)
 	if err != nil {
@@ -328,15 +327,7 @@ func fetchChangesFromRegistry(since time.Time, namespace string, keywords []stri
 
 			// Apply keyword filter
 			if len(keywords) > 0 {
-				matched := false
-				searchText := strings.ToLower(server.Name + " " + server.Description)
-				for _, kw := range keywords {
-					if strings.Contains(searchText, strings.ToLower(kw)) {
-						matched = true
-						break
-					}
-				}
-				if !matched {
+				if !types.MatchKeywords(server.Name, server.Description, keywords) {
 					continue
 				}
 			}
@@ -393,12 +384,7 @@ func fetchServersFromRegistry() ([]types.Server, error) {
 }
 
 func matchesPattern(name, pattern string) bool {
-	// Convert glob pattern to regex
-	pattern = strings.ReplaceAll(pattern, ".", "\\.")
-	pattern = strings.ReplaceAll(pattern, "*", ".*")
-	pattern = "^" + pattern
-	matched, _ := regexp.MatchString(pattern, name)
-	return matched
+	return types.MatchNamespace(name, pattern)
 }
 
 func getServerVersion(server types.Server) string {
@@ -534,18 +520,11 @@ func filterChanges(result *types.DiffResult, namespace string, keywords []string
 
 		// Apply keyword filter
 		if len(keywords) > 0 {
-			matched := false
-			searchText := strings.ToLower(change.ServerName)
+			description := ""
 			if change.Server != nil {
-				searchText += " " + strings.ToLower(change.Server.Description)
+				description = change.Server.Description
 			}
-			for _, kw := range keywords {
-				if strings.Contains(searchText, strings.ToLower(kw)) {
-					matched = true
-					break
-				}
-			}
-			if !matched {
+			if !types.MatchKeywords(change.ServerName, description, keywords) {
 				continue
 			}
 		}
@@ -578,16 +557,17 @@ Examples:
 }
 
 var (
-	subscribeDiscord   string
-	subscribeSlack     string
-	subscribeWebhook   string
-	subscribeEmail     string
-	subscribeTelegram  string
-	subscribeTeams     string
-	subscribeName      string
-	subscribeFilter    []string
-	subscribeNamespace string
-	subscribeSave      bool
+	subscribeDiscord          string
+	subscribeSlack            string
+	subscribeWebhook          string
+	subscribeEmail            string
+	subscribeTelegram         string
+	subscribeTelegramBotToken string
+	subscribeTeams            string
+	subscribeName             string
+	subscribeFilter           []string
+	subscribeNamespace        string
+	subscribeSave             bool
 )
 
 func init() {
@@ -595,7 +575,8 @@ func init() {
 	subscribeCmd.Flags().StringVar(&subscribeSlack, "slack-webhook", "", "Slack webhook URL")
 	subscribeCmd.Flags().StringVar(&subscribeWebhook, "webhook", "", "Generic webhook URL")
 	subscribeCmd.Flags().StringVar(&subscribeEmail, "email", "", "Email address for notifications")
-	subscribeCmd.Flags().StringVar(&subscribeTelegram, "telegram", "", "Telegram chat ID (requires bot token in config)")
+	subscribeCmd.Flags().StringVar(&subscribeTelegram, "telegram", "", "Telegram chat ID (requires --telegram-bot-token)")
+	subscribeCmd.Flags().StringVar(&subscribeTelegramBotToken, "telegram-bot-token", "", "Telegram bot token that sends to the --telegram chat")
 	subscribeCmd.Flags().StringVar(&subscribeTeams, "teams-webhook", "", "Microsoft Teams webhook URL")
 	subscribeCmd.Flags().StringVar(&subscribeName, "name", "", "subscription name")
 	subscribeCmd.Flags().StringSliceVar(&subscribeFilter, "filter", nil, "keywords to filter")
@@ -645,12 +626,18 @@ func runSubscribe(cmd *cobra.Command, args []string) error {
 	}
 
 	if subscribeTelegram != "" {
+		if subscribeTelegramBotToken == "" {
+			return fmt.Errorf("--telegram needs --telegram-bot-token: the daemon holds no bot token of its own, so every Telegram channel carries the token of the bot that should send to it (create one with @BotFather)")
+		}
 		channels = append(channels, types.ChannelRequest{
 			Type: types.ChannelTelegram,
 			Config: types.ChannelConfig{
-				TelegramChatID: subscribeTelegram,
+				TelegramChatID:   subscribeTelegram,
+				TelegramBotToken: subscribeTelegramBotToken,
 			},
 		})
+	} else if subscribeTelegramBotToken != "" {
+		return fmt.Errorf("--telegram-bot-token needs --telegram <chat-id>")
 	}
 
 	if subscribeTeams != "" {
@@ -663,7 +650,7 @@ func runSubscribe(cmd *cobra.Command, args []string) error {
 	}
 
 	if len(channels) == 0 {
-		return fmt.Errorf("at least one notification channel is required (--discord-webhook, --slack-webhook, --webhook, --email, --telegram, --teams-webhook)")
+		return fmt.Errorf("at least one notification channel is required (--discord-webhook, --slack-webhook, --webhook, --email, --telegram with --telegram-bot-token, --teams-webhook)")
 	}
 
 	// Generate name if not provided
@@ -887,7 +874,7 @@ var subscriptionsPauseCmd = &cobra.Command{
 			subID = cliConfig.GetSubscriptionID(subID)
 		}
 
-		if err := updateSubscriptionStatus(subID, "paused"); err != nil {
+		if err := postSubscriptionAction(subID, "pause"); err != nil {
 			return err
 		}
 
@@ -906,7 +893,7 @@ var subscriptionsResumeCmd = &cobra.Command{
 			subID = cliConfig.GetSubscriptionID(subID)
 		}
 
-		if err := updateSubscriptionStatus(subID, "active"); err != nil {
+		if err := postSubscriptionAction(subID, "resume"); err != nil {
 			return err
 		}
 
@@ -915,17 +902,16 @@ var subscriptionsResumeCmd = &cobra.Command{
 	},
 }
 
-func updateSubscriptionStatus(id, status string) error {
+// postSubscriptionAction calls POST /subscriptions/{id}/{action}, where action
+// is "pause" or "resume".
+func postSubscriptionAction(id, action string) error {
 	client := getAPIClient()
-	endpoint := fmt.Sprintf("%s/api/v1/subscriptions/%s/status", getAPIEndpoint(), id)
+	endpoint := fmt.Sprintf("%s/api/v1/subscriptions/%s/%s", getAPIEndpoint(), url.PathEscape(id), action)
 
-	body, _ := json.Marshal(map[string]string{"status": status})
-	req, err := http.NewRequest("PATCH", endpoint, bytes.NewReader(body))
+	req, err := http.NewRequest("POST", endpoint, nil)
 	if err != nil {
 		return err
 	}
-
-	req.Header.Set("Content-Type", "application/json")
 	if apiKey := getAPIKey(); apiKey != "" {
 		req.Header.Set("X-API-Key", apiKey)
 	}
@@ -940,7 +926,6 @@ func updateSubscriptionStatus(id, status string) error {
 		respBody, _ := io.ReadAll(resp.Body)
 		return fmt.Errorf("API error: %s - %s", resp.Status, string(respBody))
 	}
-
 	return nil
 }
 
@@ -1041,7 +1026,7 @@ var subscriptionsLogsCmd = &cobra.Command{
 		}
 
 		// Format logs
-		fmt.Printf("Recent notifications for subscription %s:\n\n", subID[:8]+"...")
+		fmt.Printf("Recent notifications for subscription %s:\n\n", subID)
 		for _, log := range logs {
 			status := "✓"
 			if log.Status == "failed" {
@@ -1060,7 +1045,7 @@ var subscriptionsLogsCmd = &cobra.Command{
 
 func fetchSubscriptionLogs(id string) ([]types.Notification, error) {
 	client := getAPIClient()
-	endpoint := fmt.Sprintf("%s/api/v1/subscriptions/%s/logs", getAPIEndpoint(), id)
+	endpoint := fmt.Sprintf("%s/api/v1/subscriptions/%s/notifications", getAPIEndpoint(), url.PathEscape(id))
 
 	req, err := http.NewRequest("GET", endpoint, nil)
 	if err != nil {
@@ -1082,14 +1067,12 @@ func fetchSubscriptionLogs(id string) ([]types.Notification, error) {
 		return nil, fmt.Errorf("API error: %s - %s", resp.Status, string(body))
 	}
 
-	var result struct {
-		Logs []types.Notification `json:"logs"`
-	}
-	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+	var notifications []types.Notification
+	if err := json.NewDecoder(resp.Body).Decode(&notifications); err != nil {
 		return nil, err
 	}
 
-	return result.Logs, nil
+	return notifications, nil
 }
 
 // --------------------------------------------------------------------------

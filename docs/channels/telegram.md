@@ -44,10 +44,10 @@ Send notifications to Telegram channels, groups, or direct messages.
 === "CLI"
 
     ```bash
-    mcp-notify-cli subscribe --telegram "-1001234567890" --name "MCP Alerts"
+    mcp-notify-cli subscribe --telegram "-1001234567890" --telegram-bot-token "123456789:ABCdefGHIjklMNOpqrsTUVwxyz" --name "MCP Alerts"
     ```
 
-    The CLI can set only the chat ID. The daemon does not read a global bot token from its configuration, so a channel created this way fails at delivery with `telegram bot token not configured`. Create Telegram channels with the API tab, which sets the token per channel.
+    The daemon does not read a global bot token from its configuration, so every Telegram channel carries its own. Pass it with `--telegram-bot-token`. Without it the CLI refuses with a message naming the flag, instead of creating a channel that fails at delivery with `telegram bot token not configured`.
 
 === "API"
 

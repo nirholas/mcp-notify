@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/nirholas/mcp-notify/pkg/types"
+	"github.com/nirholas/mcp-notify/test/helpers"
 )
 
 var cliPath string
@@ -32,7 +33,9 @@ func TestMain(m *testing.M) {
 		panic(string(output))
 	}
 
-	os.Exit(m.Run())
+	code := m.Run()
+	helpers.StopShared()
+	os.Exit(code)
 }
 
 // runCLI executes the CLI with the given arguments and returns stdout, stderr, and error.
