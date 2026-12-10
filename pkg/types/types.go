@@ -216,7 +216,7 @@ type ChannelConfig struct {
 	
 	// Email
 	EmailAddress      string          `json:"email,omitempty"`
-	EmailDigest       DigestFrequency `json:"digest,omitempty"`
+	EmailDigest       DigestFrequency `json:"digest,omitempty" validate:"omitempty,oneof=immediate hourly daily weekly"`
 	
 	// Generic Webhook
 	WebhookURL        string            `json:"url,omitempty"`

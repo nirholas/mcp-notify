@@ -56,8 +56,9 @@ Receive email notifications with support for immediate alerts or digest summarie
 | `daily` | Daily summary at 9 AM UTC |
 | `weekly` | Weekly summary on Sundays at 9 AM UTC |
 
-!!! warning "Digest delivery is not implemented yet"
-    The daemon stores the `digest` value and runs the hourly, daily and weekly digest jobs on schedule, but the digest job only logs. It does not send an email, and channels with a digest value still receive each change immediately. Treat `digest` as reserved for a later release.
+An email channel with `hourly`, `daily` or `weekly` receives one email per run with every change in the window that matches the subscription's filters, and no email for a run with no matching change. It does not receive the changes one by one. Any other value is rejected with 400 when you create or update the subscription.
+
+The windows are fixed. The hourly digest covers the last hour, the daily digest the last 24 hours and the weekly digest the last 7 days, each ending when the job runs. If the daemon is stopped when a digest falls due, that digest is not sent later. See [Notification flow](../architecture/notifications.md#digest-scheduler) for details.
 
 ## Server Configuration
 
@@ -77,12 +78,11 @@ notifications:
       tls: true
 ```
 
-### Environment Variables
+### Environment Variable
+
+The daemon reads the SMTP password from `MCP_WATCH_SMTP_PASSWORD`, which overrides the config file. Set the host, port, username and sender in the config file.
 
 ```bash
-export MCP_WATCH_SMTP_HOST="smtp.gmail.com"
-export MCP_WATCH_SMTP_PORT="587"
-export MCP_WATCH_SMTP_USERNAME="you@gmail.com"
 export MCP_WATCH_SMTP_PASSWORD="app-password"
 ```
 

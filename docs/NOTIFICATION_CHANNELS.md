@@ -167,11 +167,11 @@ Instead of immediate notifications, receive a digest:
 | Digest Option | Description |
 |---------------|-------------|
 | `immediate` | Send immediately (default) |
-| `hourly` | Aggregate hourly |
-| `daily` | Daily summary |
-| `weekly` | Weekly summary |
+| `hourly` | One email at minute 0 with the last hour's changes |
+| `daily` | One email at 09:00 UTC with the last 24 hours |
+| `weekly` | One email on Sunday at 09:00 UTC with the last 7 days |
 
-Digest times are fixed by the digest scheduler (`internal/scheduler/digest.go`) and are not configurable per channel.
+Digest times are fixed by the digest scheduler (`internal/scheduler/digest.go`) and are not configurable per channel. Only the changes that match the subscription's filters are included, and a run with no matching change sends nothing. Other values are rejected with 400.
 
 ---
 

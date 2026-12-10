@@ -897,7 +897,11 @@ components:
         digest:
           type: string
           enum: [immediate, hourly, daily, weekly]
-          description: Stored, but digest emails are not delivered yet. Changes are still sent immediately.
+          description: >-
+            How often the email channel sends. immediate (the default) sends one email per
+            change. hourly, daily and weekly send one email per run (minute 0, 09:00 UTC,
+            Sunday 09:00 UTC) with the matching changes of the last hour, 24 hours or 7 days.
+            Any other value is rejected with 400.
         url:
           type: string
           description: Generic webhook URL

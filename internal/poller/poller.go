@@ -260,6 +260,10 @@ func (p *Poller) dispatchNotifications(ctx context.Context, diffResult *types.Di
 			if !channel.Enabled {
 				continue
 			}
+			// Digest channels are served by the digest scheduler.
+			if notifier.IsDigestChannel(&channel) {
+				continue
+			}
 
 			for _, change := range allChanges {
 				if err := p.config.Dispatcher.Dispatch(ctx, &channel, &change); err != nil {

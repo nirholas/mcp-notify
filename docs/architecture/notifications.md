@@ -1,6 +1,6 @@
 ---
 title: Notification Flow
-description: How a detected change becomes a delivered notification, and which delivery safeguards are wired in
+description: How a detected change becomes a delivered notification, how failures are retried, and how digests are sent
 icon: material/bell-ring
 ---
 
@@ -38,16 +38,38 @@ The webhook, Slack, Discord and Teams senders, and `POST /api/v1/webhooks/test`,
 
 ## Delivery path
 
-For each change that matches a subscription, `Dispatcher.Dispatch`:
+For each change that matches a subscription, the poller calls `Dispatcher.Dispatch` once per enabled channel. Email channels set to `hourly`, `daily` or `weekly` are skipped here and served by the [digest scheduler](#digest-scheduler). `Dispatch`:
 
-1. Takes a slot in a weighted semaphore (100 at a time).
-2. Looks up the sender for the channel type.
-3. Inserts a `notifications` row with status `pending`.
-4. Calls `Send`.
-5. Updates the row to `sent` (with `sent_at`) or `failed` (with the error and an attempt count).
-6. Updates the channel's success or failure counters and last error.
+1. Looks up the sender for the channel type. A type with no sender fails at once with `no sender registered for channel type` and writes no record.
+2. Asks the channel's circuit breaker for a slot (see [Circuit breaker](#circuit-breaker)).
+3. Takes a slot in a weighted semaphore (100 at a time) and calls `Send`.
+4. Writes one `notifications` row with the outcome: `sent` (with `sent_at`), `pending` with a `next_retry` time, `failed` or `dead_letter`.
+5. Updates the channel's success or failure counters and last error.
 
-Records written in steps 3, 5 and 6 are best effort. A database error there is logged and does not change the result of the send.
+Records written in steps 4 and 5 are best effort. A database error there is logged and does not change the result of the send.
+
+## Retries
+
+The retry queue is the `notifications` table, so it survives a restart. A send that fails with an error that could succeed later is stored as `pending` with `attempts` and `next_retry`. A loop in the daemon looks for due rows every 5 seconds, reloads the channel and the change, and sends again.
+
+- The wait after failed send number *n* is the base delay doubled *n - 1* times: 5s, 10s, 20s, 40s, 80s with the defaults, capped at one hour.
+- After the first send and `max_retries` retries (5 by default) the row becomes `dead_letter` and is not tried again. The row keeps the last error.
+- Errors that retrying cannot fix mark the row `failed` at once: a target the [outbound guard](#outbound-target-guard) refuses, a channel type with no sender, and a retry for a channel that was deleted or disabled in the meantime.
+- Each sender also retries its own HTTP or SMTP call (`retry_attempts`, `retry_delay`) inside one send. Those retries count as one attempt here.
+- A single daemon is assumed. Two daemons on one database would both pick up the same due rows.
+
+The settings live under `notifications.delivery`:
+
+| Key | Default | Meaning |
+|-----|---------|---------|
+| `max_retries` | `5` | Retries after the first send before `dead_letter` |
+| `retry_base_delay` | `5s` | Wait before the first retry, doubled for each later one |
+| `circuit_threshold` | `5` | Consecutive failures that pause a channel |
+| `circuit_timeout` | `5m` | How long a paused channel waits before one probe |
+
+## Circuit breaker
+
+Each channel has a breaker in memory. After `circuit_threshold` consecutive failed sends it opens. While it is open the daemon does not call the channel: a new notification is stored as `pending` with `next_retry` set to the moment the breaker would let a probe through, and it uses no attempt. After `circuit_timeout` one probe delivery goes out. A success closes the breaker and a failure opens it again for another `circuit_timeout`. Failures that are not about the channel's health (a refused target, a missing sender) do not count. Breaker state is not saved, so a restart closes every breaker. The digest scheduler uses the same breaker as immediate sends.
 
 ## Test sends
 
@@ -57,21 +79,18 @@ Records written in steps 3, 5 and 6 are best effort. A database error there is l
 
 `internal/scheduler` runs four cron jobs (UTC, with a seconds field):
 
-| Job | Schedule |
-|-----|----------|
-| Hourly digest | minute 0 of every hour |
-| Daily digest | 09:00 every day |
-| Weekly digest | 09:00 on Sunday |
-| Cleanup | 03:00 every day, deletes snapshots older than 30 days |
+| Job | Schedule | Looks back |
+|-----|----------|------------|
+| Hourly digest | minute 0 of every hour | 1 hour |
+| Daily digest | 09:00 every day | 24 hours |
+| Weekly digest | 09:00 on Sunday | 7 days |
+| Cleanup | 03:00 every day, deletes snapshots older than 30 days | |
 
-The digest jobs load the period's changes and walk the active subscriptions, looking for enabled email channels whose `digest` matches the job. The final step, `sendDigestEmail`, currently only logs that a digest was prepared. The email sender has a `SendDigest` method and digest templates, but the scheduler does not call it, and the poller still sends every change to a digest channel immediately. Treat `digest` as stored configuration until that is connected.
+A digest job loads the changes detected in its window and walks the active subscriptions. For each enabled email channel whose `digest` matches the job it keeps the changes that match the subscription's filters (the same matching the immediate path uses) and sends one email through `Dispatcher.SendDigest`. A channel with no matching change gets no email. A failed digest is logged with the address and subscription, and the other channels are still tried.
 
-## Safeguards in the package that the daemon does not use yet
+Things to know:
 
-`internal/notifier/dispatcher.go` also contains these pieces, reachable by library callers but not called by the poller, the API or `main`, and without tests of their own:
-
-- A per-channel circuit breaker (opens after 5 consecutive failures and allows traffic again after 5 minutes) behind `DispatchWithCircuitBreaker`.
-- A retry queue with exponential backoff (5 seconds doubling, capped at 1 hour, 5 attempts, then the notification is marked `dead_letter`) behind `EnqueueRetry` and `ProcessRetryQueue`.
-- `NotificationBatcher` and `DispatchBatch` for grouping changes.
-
-Today a failed delivery is recorded as `failed` and logged, and the next change is a new attempt. If you need guaranteed delivery, point a [webhook](../channels/webhooks.md) at something that queues.
+- The windows are fixed. A digest that falls due while the daemon is stopped is not sent afterwards, and changes older than the window are not carried into the next one.
+- A run reads at most 5000 changes and logs a warning when it hits that cap.
+- A failed digest is not retried by the retry queue. The email sender retries the SMTP call itself using `notifications.email.retry_attempts`.
+- `digest` must be `immediate`, `hourly`, `daily` or `weekly`. Create and update reject other values with 400.

@@ -107,7 +107,7 @@ is_valid = hmac.compare_digest(signature, f"sha256={expected}")
 
 ### What happens if a notification fails?
 
-Each sender retries a few times right away (webhooks default to 3 attempts, 2 seconds times the attempt number apart). If it still fails, the dispatcher queues it for retry with exponential backoff starting at 5 seconds (5s, 10s, 20s, 40s, 80s, capped at one hour). After 5 queued attempts the notification is recorded with status `dead_letter`. The retry queue is held in memory, so it is lost on restart.
+Each sender retries a few times right away (webhooks default to 3 attempts, 2 seconds times the attempt number apart). If it still fails, the notification is stored as `pending` and the daemon sends it again with exponential backoff starting at 5 seconds (5s, 10s, 20s, 40s, 80s, capped at one hour). After the first send and 5 retries it is recorded with status `dead_letter`. The retry queue is the `notifications` table, so it survives a restart. A channel that fails 5 times in a row is paused for 5 minutes, then probed once. A target the server refuses to contact, such as an internal address, is marked `failed` and not retried. The limits are set under `notifications.delivery`.
 
 ### Can I get digest notifications instead of immediate?
 
@@ -116,6 +116,8 @@ Yes! The email channel has a `digest` field:
 - `hourly` - Aggregate per hour (at minute 0)
 - `daily` - Daily summary at 09:00 UTC
 - `weekly` - Weekly summary on Sunday at 09:00 UTC
+
+A digest is one email with the matching changes of the last hour, day or week. Other values are rejected with 400.
 
 ---
 

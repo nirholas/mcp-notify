@@ -14,6 +14,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Notification history was corrupt. `Dispatch` inserted every record with an empty id, so the second delivery for any subscription hit the primary key, was not recorded, and its later status update changed nothing. Each delivery now has its own row and one write with the final outcome.
+- Failed notifications are retried. The retry queue, circuit breaker and batcher in the notifier were never called. Failed sends are now stored as `pending` with `next_retry` and sent again by a loop in the daemon (every 5s) with exponential backoff (5s doubling, cap 1h), then marked `dead_letter` after `notifications.delivery.max_retries` retries (default 5). The queue is the `notifications` table, so it survives a restart. The circuit breaker was also rewritten (an open breaker never reached half-open and successes never closed it) and now pauses a channel after `circuit_threshold` consecutive failures for `circuit_timeout`, then lets one probe through. Targets the server refuses and channel types with no sender are marked `failed` and not retried. New config: `notifications.delivery.{max_retries,retry_base_delay,circuit_threshold,circuit_timeout}`.
+- Email digests are delivered. The scheduler's digest job only logged and the poller kept emailing every change to digest channels. Hourly, daily and weekly channels now receive one email per run with the window's changes that match the subscription's filters (the filter step was a pass-through), and the poller no longer sends them each change. The digest HTML template also failed to render for every digest (its `truncate` helper took its arguments in the wrong order), which is fixed.
+- `digest` values other than `immediate`, `hourly`, `daily` and `weekly` are rejected with 400 on create and update. They used to be stored and then never sent.
+
+### Removed
+
+- Dead code in the notifier: `NotificationBatcher`, `DispatchBatch`, `DispatchBatchByChannel`, `DispatchWithCircuitBreaker`, the in-memory retry queue (`EnqueueRetry`, `GetRetryQueueSize`, `ClearRetryQueue`) and `ResetCircuitBreaker`. None was called by the daemon.
+
 - `mcp-notify-cli subscriptions pause`, `resume` and `logs` called routes the daemon does not have. They now call `POST /subscriptions/{id}/pause`, `POST /subscriptions/{id}/resume` and `GET /subscriptions/{id}/notifications`, with end-to-end tests that run the built CLI against the real API and store.
 - `GET /api/v1/changes` applies `namespace` and `keywords` (it silently ignored them, so `mcp-notify-cli changes --namespace/--keywords` returned unfiltered results). The CLI escapes the values it sends. `--namespace` means a namespace (`io.github.acme` matches `io.github.acme/...`) or a glob (`io.github.*`), the same in API and direct-registry modes, instead of a regular-expression prefix.
 - `mcp-notify-cli subscribe --telegram` now requires `--telegram-bot-token`. The daemon has no bot token of its own, so a channel without one could never deliver.

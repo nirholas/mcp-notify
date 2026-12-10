@@ -195,8 +195,7 @@ For email subscriptions, configure digest frequency:
 
 Set the digest in an email channel's config through the API (`"digest": "daily"`). The CLI cannot set it.
 
-!!! warning "Digest delivery is not implemented yet"
-    The value is stored, but the daemon does not send digest emails yet and still sends each change immediately.
+A digest channel gets one email per run with the changes of the last hour, day or week that match the subscription's filters, instead of one email per change. Other values are rejected with 400. See [Email notifications](../channels/email.md) for the fixed windows.
 
 ## Best Practices
 

@@ -50,7 +50,7 @@ MCP Notify monitors the [official MCP Registry](https://registry.modelcontextpro
 ### Notification Channels
 - **Discord**: Rich embeds with server details and direct links
 - **Slack**: Interactive messages with action buttons
-- **Email**: Digest emails (immediate, hourly, daily, weekly)
+- **Email**: Immediate emails or hourly, daily and weekly digests
 - **Webhooks**: Generic HTTP webhooks for custom integrations
 - **RSS/Atom**: Subscribe via any feed reader
 - **Telegram**: Bot notifications via Telegram Bot API
@@ -394,11 +394,13 @@ Interactive messages with:
 
 ### Email Digest
 
-Configurable digest emails:
-- Immediate (per-change)
-- Hourly summary
-- Daily digest
-- Weekly roundup
+Email channels can be immediate or a digest, set with `digest` in the channel config:
+- `immediate` (default): one email per change
+- `hourly`: one email at minute 0 with the last hour's matching changes
+- `daily`: one email at 09:00 UTC with the last 24 hours
+- `weekly`: one email on Sunday at 09:00 UTC with the last 7 days
+
+A run with no matching change sends nothing. A digest that falls due while the daemon is stopped is not sent later.
 
 ### Webhook Payload
 

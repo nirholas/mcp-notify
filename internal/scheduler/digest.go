@@ -3,12 +3,15 @@ package scheduler
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"time"
 
 	"github.com/robfig/cron/v3"
 	"github.com/rs/zerolog/log"
 
 	"github.com/nirholas/mcp-notify/internal/db"
+	"github.com/nirholas/mcp-notify/internal/diff"
 	"github.com/nirholas/mcp-notify/internal/notifier"
 	"github.com/nirholas/mcp-notify/pkg/types"
 )
@@ -83,103 +86,103 @@ func (s *DigestScheduler) Run(ctx context.Context) error {
 	return ctx.Err()
 }
 
-// sendDigests sends digest emails for the specified frequency.
-func (s *DigestScheduler) sendDigests(ctx context.Context, frequency types.DigestFrequency) {
-	log.Info().Str("frequency", string(frequency)).Msg("Sending digests")
+// digestChangeLimit caps how many changes one digest run reads. A run that hits
+// the cap logs a warning, because the oldest changes of the window are cut.
+const digestChangeLimit = 5000
 
-	// Calculate time range based on frequency
-	var since time.Time
-	now := time.Now().UTC()
-
+// digestWindow is how far back a digest of the given frequency looks. Each
+// frequency runs on a fixed cron schedule and covers the period ending now, so
+// a window that passes while the daemon is down is not sent afterwards.
+func digestWindow(frequency types.DigestFrequency) (time.Duration, bool) {
 	switch frequency {
 	case types.DigestHourly:
-		since = now.Add(-1 * time.Hour)
+		return time.Hour, true
 	case types.DigestDaily:
-		since = now.Add(-24 * time.Hour)
+		return 24 * time.Hour, true
 	case types.DigestWeekly:
-		since = now.Add(-7 * 24 * time.Hour)
-	default:
-		log.Error().Str("frequency", string(frequency)).Msg("Unknown digest frequency")
-		return
+		return 7 * 24 * time.Hour, true
 	}
+	return 0, false
+}
 
-	// Get changes in the time range
-	changes, err := s.db.GetChangesSince(ctx, since, 1000)
+// sendDigests sends the digest emails for one frequency and logs the outcome.
+func (s *DigestScheduler) sendDigests(ctx context.Context, frequency types.DigestFrequency) {
+	if err := s.sendDigestsTo(ctx, frequency); err != nil {
+		log.Error().Err(err).Str("frequency", string(frequency)).Msg("Digest run finished with failures")
+	}
+}
+
+// sendDigestsTo emails every enabled email channel set to this frequency the
+// changes of the window that match its subscription's filters. A channel with
+// no matching change is skipped. It tries every channel and returns the
+// failures together, each naming the address it could not reach.
+func (s *DigestScheduler) sendDigestsTo(ctx context.Context, frequency types.DigestFrequency) error {
+	window, ok := digestWindow(frequency)
+	if !ok {
+		return fmt.Errorf("unknown digest frequency %q", frequency)
+	}
+	log.Info().Str("frequency", string(frequency)).Msg("Sending digests")
+
+	changes, err := s.db.GetChangesSince(ctx, time.Now().UTC().Add(-window), digestChangeLimit)
 	if err != nil {
-		log.Error().Err(err).Msg("Failed to get changes for digest")
-		return
+		return fmt.Errorf("failed to get changes for digest: %w", err)
 	}
-
 	if len(changes) == 0 {
 		log.Debug().Str("frequency", string(frequency)).Msg("No changes for digest")
-		return
+		return nil
+	}
+	if len(changes) >= digestChangeLimit {
+		log.Warn().Int("limit", digestChangeLimit).Msg("Digest window has more changes than one run reads; the oldest are left out")
 	}
 
-	// Get subscriptions with email channels set to this frequency
 	subscriptions, err := s.db.GetActiveSubscriptions(ctx)
 	if err != nil {
-		log.Error().Err(err).Msg("Failed to get subscriptions for digest")
-		return
+		return fmt.Errorf("failed to get subscriptions for digest: %w", err)
 	}
 
+	var failures []error
 	for _, sub := range subscriptions {
 		channels, err := s.db.GetChannelsForSubscription(ctx, sub.ID)
 		if err != nil {
-			log.Error().Err(err).Str("subscription", sub.ID.String()).Msg("Failed to get channels")
+			failures = append(failures, fmt.Errorf("subscription %s: failed to get channels: %w", sub.ID, err))
 			continue
 		}
 
-		for _, channel := range channels {
-			if channel.Type != types.ChannelEmail || !channel.Enabled {
+		for i := range channels {
+			channel := &channels[i]
+			if channel.Type != types.ChannelEmail || !channel.Enabled || channel.Config.EmailDigest != frequency {
 				continue
 			}
 
-			if channel.Config.EmailDigest != frequency {
+			matching := filterChangesForSubscription(changes, sub.Filters)
+			if len(matching) == 0 {
 				continue
 			}
 
-			// Filter changes based on subscription filters
-			filteredChanges := filterChangesForSubscription(changes, sub.Filters)
-			if len(filteredChanges) == 0 {
+			if err := s.dispatcher.SendDigest(ctx, channel, matching, frequency); err != nil {
+				failures = append(failures, fmt.Errorf("digest to %s (subscription %s): %w", channel.Config.EmailAddress, sub.ID, err))
 				continue
 			}
-
-			// Send digest email
-			if err := s.sendDigestEmail(ctx, &channel, filteredChanges, frequency); err != nil {
-				log.Error().
-					Err(err).
-					Str("subscription", sub.ID.String()).
-					Str("email", channel.Config.EmailAddress).
-					Msg("Failed to send digest email")
-			} else {
-				log.Info().
-					Str("subscription", sub.ID.String()).
-					Str("email", channel.Config.EmailAddress).
-					Int("changes", len(filteredChanges)).
-					Msg("Sent digest email")
-			}
+			log.Info().
+				Str("subscription", sub.ID.String()).
+				Str("email", channel.Config.EmailAddress).
+				Int("changes", len(matching)).
+				Msg("Sent digest email")
 		}
 	}
+
+	return errors.Join(failures...)
 }
 
-// sendDigestEmail sends a digest email for a channel.
-func (s *DigestScheduler) sendDigestEmail(ctx context.Context, channel *types.Channel, changes []types.Change, frequency types.DigestFrequency) error {
-	// Email sending is handled by the email notifier through the dispatcher
-	// The digest scheduler collects and batches changes; actual email delivery
-	// is performed by the email notifier when the digest batch is flushed
-	log.Debug().
-		Str("channel_id", channel.ID.String()).
-		Int("changes", len(changes)).
-		Str("frequency", string(frequency)).
-		Msg("Digest email prepared (email notifier handles delivery)")
-	return nil
-}
-
-// filterChangesForSubscription filters changes based on subscription filters.
+// filterChangesForSubscription keeps the changes a subscription's filters match.
 func filterChangesForSubscription(changes []types.Change, filter types.SubscriptionFilter) []types.Change {
-	// Pass-through: filtering is applied at notification dispatch time
-	// Digest collects all changes for the period
-	return changes
+	var matching []types.Change
+	for _, change := range changes {
+		if diff.MatchesFilter(change, filter) {
+			matching = append(matching, change)
+		}
+	}
+	return matching
 }
 
 // cleanup performs scheduled cleanup tasks.

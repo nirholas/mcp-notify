@@ -51,11 +51,14 @@ type Sender struct {
 var templateFuncs = template.FuncMap{
 	"lower": strings.ToLower,
 	"upper": strings.ToUpper,
-	"truncate": func(s string, max int) string {
-		if len(s) <= max {
+	// truncate takes the limit first so it works at the end of a pipeline:
+	// {{.Description | truncate 100}}.
+	"truncate": func(max int, s string) string {
+		runes := []rune(s)
+		if len(runes) <= max || max < 4 {
 			return s
 		}
-		return s[:max-3] + "..."
+		return string(runes[:max-3]) + "..."
 	},
 	"formatTime": func(t time.Time) string {
 		return t.Format("Jan 2, 2006 at 3:04 PM UTC")
