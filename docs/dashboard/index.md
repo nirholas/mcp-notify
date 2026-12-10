@@ -1,57 +1,26 @@
 ---
 title: Dashboard
-description: Web dashboard for managing MCP Notify subscriptions
+description: The React dashboard in web/dashboard, a separate app that talks to the MCP Notify API
 icon: material/view-dashboard
 ---
 
 # Dashboard
 
-The MCP Notify Dashboard provides a visual interface for managing subscriptions and viewing changes.
+`web/dashboard` is a React single-page app for browsing registry changes and managing subscriptions through the daemon's REST API. It is a separate app. The API container does not serve it, and the repository publishes no pre-built image for it.
 
-![Dashboard Screenshot](../assets/dashboard-preview.png){ loading=lazy }
+## Pages
 
-## Features
+| Route | Page | What it shows |
+|-------|------|---------------|
+| `/` | Dashboard | Statistics, a live change feed and a system status card |
+| `/changes` | Changes | The change feed with time range, change type and server filters |
+| `/subscriptions` | Subscriptions | Create, edit, pause, resume, test and delete subscriptions |
+| `/servers` | Servers | Servers in the registry, with search and a shortcut to subscribe |
+| `/settings` | Settings | API key, theme, webhook testing |
 
-<div class="grid cards" markdown>
+See [Features](features.md) for details and [Self-Hosting](self-hosting.md) to run it.
 
--   :material-bell-ring:{ .lg .middle } **Subscription Management**
-
-    ---
-
-    Create, edit, and delete subscriptions with an intuitive UI
-
--   :material-history:{ .lg .middle } **Change History**
-
-    ---
-
-    View all detected registry changes with filtering
-
--   :material-chart-line:{ .lg .middle } **Statistics**
-
-    ---
-
-    Real-time metrics and analytics
-
--   :material-theme-light-dark:{ .lg .middle } **Dark/Light Mode**
-
-    ---
-
-    Automatic theme switching
-
-</div>
-
-## Quick Start
-
-### Using Docker
-
-```bash
-docker run -d \
-  -p 3000:3000 \
-  -e API_URL=http://localhost:8080 \
-  ghcr.io/nirholas/mcp-notify-dashboard:latest
-```
-
-### From Source
+## Quick start
 
 ```bash
 cd web/dashboard
@@ -59,90 +28,11 @@ npm install
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000).
+Open [http://localhost:3000](http://localhost:3000). The dev server proxies `/api` to `http://localhost:8080`, so start the daemon first.
 
-## Pages
+## Technology
 
-### Subscriptions
-
-Manage your notification subscriptions.
-
-**Create Subscription:**
-
-1. Click "New Subscription"
-2. Enter server pattern (e.g., `claude-*`)
-3. Select change types to monitor
-4. Add notification channels
-5. Save
-
-**Edit Subscription:**
-
-1. Click the edit icon on any subscription
-2. Modify settings
-3. Save changes
-
-### Servers
-
-Browse and search all MCP servers in the registry.
-
-- Search by name or description
-- View server details
-- See change history per server
-
-### Changes
-
-View the change feed with filtering:
-
-- Filter by change type (new, updated, removed)
-- Filter by server pattern
-- Date range selection
-
-### Settings
-
-Configure dashboard preferences:
-
-- Theme (auto/light/dark)
-- Notifications
-- API configuration
-
-## Self-Hosting
-
-### Requirements
-
-- Node.js 18+
-- MCP Notify API running
-
-### Environment Variables
-
-| Variable | Description | Default |
-|----------|-------------|---------|
-| `API_URL` | Backend API URL | `http://localhost:8080` |
-| `API_KEY` | API authentication key | - |
-
-### Build for Production
-
-```bash
-npm run build
-npm run start
-```
-
-### With Docker Compose
-
-```yaml
-services:
-  dashboard:
-    build: ./web/dashboard
-    ports:
-      - "3000:3000"
-    environment:
-      - API_URL=http://mcp-notify:8080
-    depends_on:
-      - mcp-notify
-```
-
-## Technology Stack
-
-- **Framework**: Next.js 14
-- **UI**: Tailwind CSS + Shadcn/UI
-- **State**: React Query
-- **Charts**: Recharts
+- React 18 with TypeScript, built with Vite
+- React Router, TanStack Query for data fetching
+- Tailwind CSS with Radix UI components
+- Recharts for charts, react-hook-form with zod for forms

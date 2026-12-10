@@ -1,12 +1,12 @@
 ---
 title: Go SDK
-description: Official Go client library for MCP Notify
+description: The Go client package for the MCP Notify REST API
 icon: simple/go
 ---
 
 # Go SDK
 
-The official Go client for interacting with MCP Notify.
+`github.com/nirholas/mcp-notify/pkg/client` is a small Go client for the [REST API](../api/index.md). It lives in this repository, uses only the standard library, and is the only SDK. There is no JavaScript or Python package.
 
 ## Installation
 
@@ -14,7 +14,9 @@ The official Go client for interacting with MCP Notify.
 go get github.com/nirholas/mcp-notify/pkg/client
 ```
 
-## Quick Start
+## Quick start
+
+The address below is the default listen address of a self-hosted daemon. Replace it with your own deployment's URL.
 
 ```go
 package main
@@ -28,213 +30,41 @@ import (
 )
 
 func main() {
-    // Create client
-    c := client.New("https://api.mcp-notify.example.com", "your-api-key")
+    c := client.New("http://localhost:8080")
 
-    ctx := context.Background()
-
-    // Search for servers
-    servers, err := c.SearchServers(ctx, "database")
+    resp, err := c.ListChanges(context.Background(), &client.ListChangesParams{Limit: 10})
     if err != nil {
         log.Fatal(err)
     }
-
-    for _, s := range servers {
-        fmt.Printf("%s: %s\n", s.Name, s.Description)
+    for _, ch := range resp.Changes {
+        fmt.Printf("%s %s %s\n", ch.DetectedAt.Format("2006-01-02 15:04"), ch.ChangeType, ch.ServerName)
     }
 }
 ```
 
-## Client Options
+## Pages
 
-### Custom HTTP Client
+- [Client](client.md): constructor, options, every method and the error type
+- [Types](types.md): request, response and model structs
+- [Examples](examples.md): create a subscription, page through changes, handle errors
 
-```go
-httpClient := &http.Client{
-    Timeout: 30 * time.Second,
-}
+## Authentication
 
-c := client.New(baseURL, apiKey, client.WithHTTPClient(httpClient))
-```
-
-### Retry Configuration
+Create, list, `changes`, `servers` and `stats` calls need no key. Calls on one subscription (`GetSubscription`, `UpdateSubscription`, `DeleteSubscription`, `PauseSubscription`, `ResumeSubscription`, `TestSubscription`) need that subscription's key:
 
 ```go
-c := client.New(baseURL, apiKey,
-    client.WithMaxRetries(3),
-    client.WithRetryDelay(100 * time.Millisecond),
-)
+c := client.New("http://localhost:8080", client.WithAPIKey("mcpw_<64 hex characters>"))
 ```
 
-## API Methods
+The key is sent as the `X-API-Key` header. `CreateSubscription` returns the key in `APIKey`.
 
-### Subscriptions
+## Known mismatches with the daemon
 
-#### Create Subscription
+The client was written ahead of the server in a few places. Until they are fixed:
 
-```go
-sub, err := c.CreateSubscription(ctx, &client.CreateSubscriptionRequest{
-    ServerPattern: "claude-*",
-    Channels: []client.Channel{
-        {Type: "slack", Config: map[string]string{"webhook_url": "..."}},
-    },
-    NotifyOn: []string{"new", "updated", "removed"},
-})
-```
-
-#### List Subscriptions
-
-```go
-subs, err := c.ListSubscriptions(ctx)
-for _, sub := range subs {
-    fmt.Printf("ID: %s, Pattern: %s\n", sub.ID, sub.ServerPattern)
-}
-```
-
-#### Get Subscription
-
-```go
-sub, err := c.GetSubscription(ctx, "subscription-id")
-```
-
-#### Update Subscription
-
-```go
-sub, err := c.UpdateSubscription(ctx, "subscription-id", &client.UpdateSubscriptionRequest{
-    ServerPattern: "new-pattern-*",
-    Active: true,
-})
-```
-
-#### Delete Subscription
-
-```go
-err := c.DeleteSubscription(ctx, "subscription-id")
-```
-
-### Changes
-
-#### Get Recent Changes
-
-```go
-changes, err := c.GetChanges(ctx, &client.GetChangesRequest{
-    Since: time.Now().Add(-24 * time.Hour),
-    Limit: 50,
-})
-```
-
-#### Get Server Changes
-
-```go
-changes, err := c.GetServerChanges(ctx, "server-name", nil)
-```
-
-### Servers
-
-#### Search Servers
-
-```go
-results, err := c.SearchServers(ctx, "database")
-```
-
-#### Get Server
-
-```go
-server, err := c.GetServer(ctx, "filesystem")
-```
-
-### Statistics
-
-```go
-stats, err := c.GetStats(ctx)
-fmt.Printf("Total servers: %d\n", stats.TotalServers)
-fmt.Printf("Changes today: %d\n", stats.ChangesToday)
-```
-
-## Error Handling
-
-```go
-sub, err := c.GetSubscription(ctx, "invalid-id")
-if err != nil {
-    var apiErr *client.APIError
-    if errors.As(err, &apiErr) {
-        switch apiErr.StatusCode {
-        case http.StatusNotFound:
-            fmt.Println("Subscription not found")
-        case http.StatusUnauthorized:
-            fmt.Println("Invalid API key")
-        default:
-            fmt.Printf("API error: %s\n", apiErr.Message)
-        }
-    }
-}
-```
-
-## Context and Cancellation
-
-All methods accept a context for cancellation and timeouts:
-
-```go
-ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-defer cancel()
-
-servers, err := c.SearchServers(ctx, "database")
-if errors.Is(err, context.DeadlineExceeded) {
-    log.Println("Request timed out")
-}
-```
-
-## Complete Example
-
-```go
-package main
-
-import (
-    "context"
-    "fmt"
-    "log"
-    "os"
-
-    "github.com/nirholas/mcp-notify/pkg/client"
-)
-
-func main() {
-    c := client.New(
-        os.Getenv("MCP_NOTIFY_URL"),
-        os.Getenv("MCP_NOTIFY_API_KEY"),
-    )
-
-    ctx := context.Background()
-
-    // Create a subscription
-    sub, err := c.CreateSubscription(ctx, &client.CreateSubscriptionRequest{
-        ServerPattern: "claude-*",
-        Channels: []client.Channel{
-            {
-                Type: "discord",
-                Config: map[string]string{
-                    "webhook_url": os.Getenv("DISCORD_WEBHOOK"),
-                },
-            },
-        },
-        NotifyOn: []string{"new", "updated"},
-        DigestSchedule: "daily",
-    })
-    if err != nil {
-        log.Fatalf("Failed to create subscription: %v", err)
-    }
-
-    fmt.Printf("Created subscription: %s\n", sub.ID)
-
-    // Check recent changes
-    changes, err := c.GetChanges(ctx, nil)
-    if err != nil {
-        log.Fatalf("Failed to get changes: %v", err)
-    }
-
-    fmt.Printf("Recent changes: %d\n", len(changes))
-    for _, change := range changes[:5] {
-        fmt.Printf("  - %s: %s (%s)\n", change.ServerName, change.Type, change.Timestamp)
-    }
-}
-```
+- `SearchServers` calls `/api/v1/servers/search`, which the daemon does not serve. Use `ListServers` and filter locally.
+- `ListChangesParams.Server` and `Type` are sent as `server` and `type`. The daemon ignores them.
+- `Stats` expects `total_servers`, `changes_today` and `changes_this_week`. The daemon returns `server_count`, `changes_last_24h` and others, so those fields stay zero. Read the raw response if you need the others.
+- `ListServersResponse.TotalCount` reads `total_count`, but the daemon returns `count`, so it stays zero. Use `len(resp.Servers)`.
+- `PauseSubscription` and `ResumeSubscription` decode the reply as a `Subscription`, but the daemon returns only `{"status": "paused"}` or `{"status": "active"}`. The call succeeds and the returned struct is mostly empty.
+- `SubscriptionFilter` has no `Servers` or `PackageTypes` fields, so those filters cannot be set through the client.

@@ -1,12 +1,12 @@
 ---
 title: CLI Reference
-description: Command-line interface reference for MCP Notify
+description: Command-line reference for mcp-notify-cli, generated from the cobra command definitions
 icon: material/console
 ---
 
 # CLI Reference
 
-The `mcp-notify-cli` command-line tool for interacting with MCP Notify.
+`mcp-notify-cli` queries the MCP Registry and manages subscriptions on a running MCP Notify daemon.
 
 ## Installation
 
@@ -14,144 +14,88 @@ The `mcp-notify-cli` command-line tool for interacting with MCP Notify.
 go install github.com/nirholas/mcp-notify/cmd/mcp-notify-cli@latest
 ```
 
-## Global Flags
+Or build it from a clone of the repository:
+
+```bash
+go build -o mcp-notify-cli ./cmd/mcp-notify-cli
+```
+
+## Global flags
+
+These flags work on every command.
 
 | Flag | Description | Default |
 |------|-------------|---------|
-| `--api-url` | API endpoint URL | `http://localhost:8080` |
-| `--api-key` | API key for authentication | - |
-| `--output` | Output format: `table`, `json`, `yaml` | `table` |
-| `--config` | Config file path | `~/.mcp-notify/config.yaml` |
-| `--verbose` | Enable verbose output | `false` |
+| `--config <path>` | Config file to read and write | `$HOME/.mcp-notify/config.yaml` |
+| `-o`, `--output <format>` | Output format: `table`, `json` or `yaml` | `table` |
+| `--no-color` | Disable colored output | `false` |
+| `--version` | Print version, commit and build date | |
+| `-h`, `--help` | Help for any command | |
+
+There are no `--api-url`, `--api-key` or `--verbose` flags. The daemon address and API key come from the config file (see [config](config.md)).
 
 ## Commands
 
-<div class="grid cards" markdown>
+| Command | What it does | Talks to |
+|---------|--------------|----------|
+| [`changes`](changes.md) | Show recent registry changes | Daemon API, falls back to the registry |
+| [`watch`](watch.md) | Poll the registry and print changes as they happen | Registry directly |
+| [`subscribe`](subscribe.md) | Create a subscription | Daemon API |
+| [`subscriptions`](subscriptions.md) | List, show, pause, resume, delete and read logs of subscriptions | Daemon API |
+| [`servers`](servers.md) | List, search and show servers, and show a server's history | Registry (history: daemon API) |
+| [`diff`](diff.md) | Compare two registry snapshots, or save one | Registry directly |
+| [`config`](config.md) | Show, set and locate the CLI config | Local file |
+| `completion <shell>` | Print a shell completion script for `bash`, `zsh`, `fish` or `powershell` | None |
+| `version` | Print version, commit and build date | None |
 
--   :material-history:{ .lg .middle } __changes__
+## Which server does it talk to
 
-    ---
+- **Daemon API:** `api_endpoint` from the config file, default `http://localhost:8080`. If your daemon runs elsewhere, run `mcp-notify-cli config set api_endpoint https://your-host`.
+- **Registry:** `registry_url` from the config file, default `https://registry.modelcontextprotocol.io`.
 
-    View detected changes in the MCP Registry
+When the CLI sends a request to the daemon it adds an `X-API-Key` header with the `api_key` from the config file, if one is set. Subscription keys are per subscription, so to act on a subscription run `mcp-notify-cli config set api_key <that subscription's key>` first.
 
-    [:octicons-arrow-right-24: Documentation](changes.md)
-
--   :material-eye:{ .lg .middle } __watch__
-
-    ---
-
-    Monitor registry changes in real-time
-
-    [:octicons-arrow-right-24: Documentation](watch.md)
-
--   :material-bell-plus:{ .lg .middle } __subscribe__
-
-    ---
-
-    Create notification subscriptions
-
-    [:octicons-arrow-right-24: Documentation](subscribe.md)
-
--   :material-bell:{ .lg .middle } __subscriptions__
-
-    ---
-
-    Manage existing subscriptions
-
-    [:octicons-arrow-right-24: Documentation](subscriptions.md)
-
--   :material-server:{ .lg .middle } __servers__
-
-    ---
-
-    List and search MCP servers
-
-    [:octicons-arrow-right-24: Documentation](servers.md)
-
--   :material-camera:{ .lg .middle } __snapshot__
-
-    ---
-
-    Create and compare registry snapshots
-
-    [:octicons-arrow-right-24: Documentation](snapshot.md)
-
--   :material-cog:{ .lg .middle } __config__
-
-    ---
-
-    Manage CLI configuration
-
-    [:octicons-arrow-right-24: Documentation](config.md)
-
-</div>
-
-## Quick Examples
+## Quick examples
 
 ```bash
-# View recent changes
+# Changes in the last 24 hours
 mcp-notify-cli changes --since 24h
 
-# Watch in real-time
-mcp-notify-cli watch --interval 1m
+# Watch the registry, printing changes that mention "database"
+mcp-notify-cli watch --filter database --interval 2m
 
 # Create a Discord subscription
-mcp-notify-cli subscribe discord \
-  --webhook-url "https://discord.com/api/webhooks/..." \
-  --name "My Alerts"
+mcp-notify-cli subscribe --name "My alerts" \
+  --discord-webhook "https://discord.com/api/webhooks/<id>/<token>"
 
-# List your subscriptions
-mcp-notify-cli subscriptions list
+# Search the registry
+mcp-notify-cli servers search filesystem
 
-# Search for servers
-mcp-notify-cli servers search "database"
-
-# Output as JSON
-mcp-notify-cli changes --output json
+# JSON output for scripts
+mcp-notify-cli changes --since 7d -o json
 ```
 
-## Configuration File
+## Shell completion
 
-Create `~/.mcp-notify/config.yaml`:
+```bash
+# Bash
+mcp-notify-cli completion bash > /etc/bash_completion.d/mcp-notify-cli
 
-```yaml
-api_url: "http://localhost:8080"
-api_key: "mcp_xxxxxxxxxxxx"
-output: table
+# Zsh
+mcp-notify-cli completion zsh > "${fpath[1]}/_mcp-notify-cli"
 
-watch:
-  interval: 5m
-  sound: true
+# Fish
+mcp-notify-cli completion fish > ~/.config/fish/completions/mcp-notify-cli.fish
 
-changes:
-  limit: 50
-  since: 24h
+# PowerShell
+mcp-notify-cli completion powershell | Out-String | Invoke-Expression
 ```
 
-## Shell Completion
+## Known limitations
 
-Generate shell completion scripts:
+These come from reading the current source and are worth knowing before you script against the CLI:
 
-=== "Bash"
-
-    ```bash
-    mcp-notify-cli completion bash > /etc/bash_completion.d/mcp-notify-cli
-    ```
-
-=== "Zsh"
-
-    ```bash
-    mcp-notify-cli completion zsh > "${fpath[1]}/_mcp-notify-cli"
-    ```
-
-=== "Fish"
-
-    ```bash
-    mcp-notify-cli completion fish > ~/.config/fish/completions/mcp-notify-cli.fish
-    ```
-
-=== "PowerShell"
-
-    ```powershell
-    mcp-notify-cli completion powershell > mcp-notify-cli.ps1
-    ```
+- `subscriptions pause` and `resume` call `PATCH /api/v1/subscriptions/{id}/status`, which the daemon does not route (it serves `POST .../pause` and `POST .../resume`). Use the REST endpoints directly until the CLI is fixed.
+- `subscriptions logs` calls `GET /api/v1/subscriptions/{id}/logs` and expects a `{"logs": [...]}` body. The daemon serves `GET .../notifications` and returns a bare array. Use the REST endpoint directly.
+- `servers history` and the `--namespace` and `--keywords` flags of `changes` send query parameters the daemon ignores, so the daemon returns its newest changes unfiltered.
+- `-o` defaults to `table` on the command line, so `default_output` in the config file never takes effect. Pass `-o` explicitly.

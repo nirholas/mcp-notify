@@ -195,7 +195,7 @@ nav:
     - mcp-notify-cli subscribe: cli/subscribe.md
     - mcp-notify-cli subscriptions: cli/subscriptions.md
     - mcp-notify-cli servers: cli/servers.md
-    - mcp-notify-cli snapshot: cli/snapshot.md
+    - mcp-notify-cli diff: cli/diff.md
     - mcp-notify-cli config: cli/config.md
   
   - API Reference:
