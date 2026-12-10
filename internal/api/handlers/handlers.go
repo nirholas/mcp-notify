@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -537,9 +538,43 @@ func (h *Handlers) GetChange(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, change)
 }
 
-// ListServers lists servers from the registry.
+// Search result bounds for GET /servers?search=. A search with no limit
+// returns up to defaultServerSearchLimit matches; no request may ask for more
+// than maxServerSearchLimit.
+const (
+	defaultServerSearchLimit = 100
+	maxServerSearchLimit     = 500
+)
+
+// ListServers lists servers from the registry. With ?search=<text> it returns
+// the servers whose name contains the text (the registry does the matching),
+// at most ?limit= of them. Without search it lists every server, or the first
+// ?limit= when a limit is given.
 func (h *Handlers) ListServers(w http.ResponseWriter, r *http.Request) {
-	servers, err := h.registryClient.ListServers(r.Context())
+	query := strings.TrimSpace(r.URL.Query().Get("search"))
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	if limit < 0 {
+		limit = 0
+	}
+	if limit > maxServerSearchLimit {
+		limit = maxServerSearchLimit
+	}
+
+	var (
+		servers []types.Server
+		err     error
+	)
+	switch {
+	case query != "":
+		if limit == 0 {
+			limit = defaultServerSearchLimit
+		}
+		servers, err = h.registryClient.SearchServers(r.Context(), query, limit)
+	case limit > 0:
+		servers, err = h.registryClient.ListServersUpTo(r.Context(), limit)
+	default:
+		servers, err = h.registryClient.ListServers(r.Context())
+	}
 	if err != nil {
 		log.Error().Err(err).Msg("Failed to list servers")
 		writeError(w, http.StatusInternalServerError, "Failed to list servers", "")
@@ -552,9 +587,20 @@ func (h *Handlers) ListServers(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// serverNameParam returns the {serverName} path parameter decoded. Registry
+// names always contain a slash ("io.example/weather"), so clients send it as
+// %2F and the router hands it over still escaped.
+func serverNameParam(r *http.Request) string {
+	raw := chi.URLParam(r, "serverName")
+	if name, err := url.PathUnescape(raw); err == nil {
+		return name
+	}
+	return raw
+}
+
 // GetServer returns a single server from the registry.
 func (h *Handlers) GetServer(w http.ResponseWriter, r *http.Request) {
-	serverName := chi.URLParam(r, "serverName")
+	serverName := serverNameParam(r)
 
 	server, err := h.registryClient.GetServer(r.Context(), serverName)
 	if err != nil {
@@ -573,7 +619,7 @@ func (h *Handlers) GetServer(w http.ResponseWriter, r *http.Request) {
 
 // GetServerChanges returns changes for a specific server.
 func (h *Handlers) GetServerChanges(w http.ResponseWriter, r *http.Request) {
-	serverName := chi.URLParam(r, "serverName")
+	serverName := serverNameParam(r)
 
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
 	if limit <= 0 || limit > 100 {

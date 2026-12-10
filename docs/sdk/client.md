@@ -33,8 +33,9 @@ Every method takes a `context.Context` first and returns an error. Requests send
 | Method | Request | Returns |
 |--------|---------|---------|
 | `ListServers(ctx)` | `GET /api/v1/servers` | `*ListServersResponse` |
-| `SearchServers(ctx, query)` | `GET /api/v1/servers/search?q=` (not served by the daemon, see [known mismatches](index.md#known-mismatches-with-the-daemon)) | `*ListServersResponse` |
+| `SearchServers(ctx, query)` | `GET /api/v1/servers?search=` (servers whose name contains the text, at most 100) | `*ListServersResponse` |
 | `GetServer(ctx, name)` | `GET /api/v1/servers/{name}` | `*Server` |
+| `GetServerChanges(ctx, name, limit)` | `GET /api/v1/servers/{name}/changes`. A limit outside 1 to 100 becomes 50 | `[]Change` |
 
 ### Changes
 
@@ -60,13 +61,15 @@ Every method takes a `context.Context` first and returns an error. Requests send
 | `GetSubscription(ctx, id)` | `GET /api/v1/subscriptions/{id}` | `*Subscription` |
 | `UpdateSubscription(ctx, id, req)` | `PUT /api/v1/subscriptions/{id}` | `*Subscription` |
 | `DeleteSubscription(ctx, id)` | `DELETE /api/v1/subscriptions/{id}` | `error` |
-| `PauseSubscription(ctx, id)` | `POST /api/v1/subscriptions/{id}/pause` | `*Subscription` |
-| `ResumeSubscription(ctx, id)` | `POST /api/v1/subscriptions/{id}/resume` | `*Subscription` |
+| `PauseSubscription(ctx, id)` | `POST /api/v1/subscriptions/{id}/pause`, then `GET` of the subscription | `*Subscription` in its new state |
+| `ResumeSubscription(ctx, id)` | `POST /api/v1/subscriptions/{id}/resume`, then `GET` of the subscription | `*Subscription` in its new state |
 | `TestSubscription(ctx, id)` | `POST /api/v1/subscriptions/{id}/test`. Sends a real message through each channel. The error names every channel that failed | `error` |
 
 `id` is the subscription UUID and is path-escaped for you. Calls on a single subscription need `WithAPIKey` with that subscription's key.
 
-The client has no methods for `GET /api/v1/servers/{name}/changes`, `GET /api/v1/subscriptions/{id}/notifications`, the feeds or `POST /api/v1/webhooks/test`. Call those with `net/http`, see the [REST API](../api/index.md).
+Pause and resume cost two requests because the daemon answers only `{"status": "paused"}` or `{"status": "active"}`; the client then fetches the subscription so you get the whole object back.
+
+The client has no methods for `GET /api/v1/subscriptions/{id}/notifications`, the feeds or `POST /api/v1/webhooks/test`. Call those with `net/http`, see the [REST API](../api/index.md).
 
 ## Errors
 

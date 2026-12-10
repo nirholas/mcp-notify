@@ -15,6 +15,7 @@ import (
 	"github.com/nirholas/mcp-notify/internal/config"
 	"github.com/nirholas/mcp-notify/internal/db"
 	"github.com/nirholas/mcp-notify/internal/notifier"
+	"github.com/nirholas/mcp-notify/internal/registry"
 	"github.com/nirholas/mcp-notify/internal/subscription"
 	"github.com/nirholas/mcp-notify/pkg/types"
 )
@@ -47,6 +48,22 @@ var (
 // With -short the test is skipped, because Docker is required.
 func StartAPI(t *testing.T, allowPrivateTargets bool) *APIEnv {
 	t.Helper()
+	return StartAPIWith(t, APIOptions{AllowPrivateTargets: allowPrivateTargets})
+}
+
+// APIOptions tunes the API started by StartAPIWith.
+type APIOptions struct {
+	// AllowPrivateTargets lets channels point at loopback receivers.
+	AllowPrivateTargets bool
+	// RegistryURL is the MCP Registry the API reads servers from. Leave it
+	// empty for tests that never touch the /servers routes.
+	RegistryURL string
+}
+
+// StartAPIWith is StartAPI with options.
+func StartAPIWith(t *testing.T, opts APIOptions) *APIEnv {
+	t.Helper()
+	allowPrivateTargets := opts.AllowPrivateTargets
 	if testing.Short() {
 		t.Skip("needs Docker for the Postgres store; skipped with -short")
 	}
@@ -79,7 +96,18 @@ func StartAPI(t *testing.T, allowPrivateTargets bool) *APIEnv {
 		t.Fatalf("build dispatcher: %v", err)
 	}
 
+	var registryClient *registry.Client
+	if opts.RegistryURL != "" {
+		registryClient = registry.NewClient(config.RegistryConfig{
+			URL:           opts.RegistryURL,
+			Timeout:       10 * time.Second,
+			RetryAttempts: 0,
+			UserAgent:     "mcp-notify-test",
+		})
+	}
+
 	srv := api.NewServer(api.Config{
+		RegistryClient:      registryClient,
 		Database:            store,
 		Cache:               cache,
 		SubscriptionMgr:     mgr,

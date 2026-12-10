@@ -433,9 +433,26 @@ paths:
   /servers:
     get:
       summary: List servers
-      description: Lists servers read live from the registry. It takes no query parameters.
+      description: |
+        Lists servers read live from the registry. With `search`, only servers
+        whose name contains the text (the registry does the matching, case
+        insensitive, names only). `limit` caps the result; a search with no
+        limit returns at most 100 matches.
       operationId: listServers
       tags: [servers]
+      parameters:
+        - name: search
+          in: query
+          description: Text that must appear in the server name.
+          schema:
+            type: string
+        - name: limit
+          in: query
+          description: Most servers to return. Capped at 500. Without `search`, no limit lists every server.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
       responses:
         '200':
           description: Servers

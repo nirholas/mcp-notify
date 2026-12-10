@@ -275,7 +275,7 @@ Server data is read live from the official MCP Registry (`registry.url` in your 
 GET /api/v1/servers
 ```
 
-Takes no query parameters and returns every server the registry lists:
+Returns every server the registry lists. `?search=<text>` keeps the servers whose name contains the text (matched by the registry, names only, at most 100 unless `limit` is given) and `?limit=<n>` caps the result at n (maximum 500):
 
 ```json
 {

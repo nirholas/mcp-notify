@@ -10,7 +10,18 @@ All examples use `http://localhost:8080`, the default listen address. Replace it
 GET /api/v1/servers
 ```
 
-The endpoint takes no query parameters. It pages through the whole registry and returns every server.
+Without parameters it pages through the whole registry and returns every server.
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `search` | string | none | Only servers whose name contains this text. The registry does the matching (case insensitive, names only, not descriptions) |
+| `limit` | integer | none | Most servers to return, capped at 500. A search with no `limit` returns at most 100 matches |
+
+```bash
+curl "http://localhost:8080/api/v1/servers?search=weather&limit=20"
+```
+
+`count` in the response is the number of servers in that response.
 
 ### Response
 
@@ -49,7 +60,7 @@ The endpoint takes no query parameters. It pages through the whole registry and 
 }
 ```
 
-`packages` and `remotes` are omitted when a server has none. To search, filter the list on the client side, or use the `search_servers` tool of the [MCP server](../mcp-server/tools.md).
+`packages` and `remotes` are omitted when a server has none. The [MCP server](../mcp-server/tools.md) offers the same search as its `search_servers` tool.
 
 ---
 

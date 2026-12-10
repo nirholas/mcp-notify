@@ -16,23 +16,26 @@ All types are in package `client` and carry the JSON tags shown. Fields marked `
 | `Name` | `string` | `name` |
 | `Description` | `string` | `description` |
 | `Repository` | `*Repository` | `repository` |
-| `Version` | `*VersionDetail` | `version_detail` |
-| `License` | `string` | `license` |
-| `Links` | `map[string]string` | `links` |
+| `VersionDetail` | `*VersionDetail` | `version_detail` |
+| `Packages` | `[]Package` | `packages` |
+| `Remotes` | `[]Remote` | `remotes` |
+| `CreatedAt`, `UpdatedAt` | `time.Time` | `created_at`, `updated_at` |
 
-`Repository` has `URL`, `Stars` and `Forks`. `VersionDetail` has `Version` and `Tag`. The daemon's own server model also carries `packages`, `remotes`, `created_at` and `updated_at`, which this struct does not decode.
+`Repository` has `URL` and `Source`. `VersionDetail` has `Version` and `IsLatest`. `Package` has `RegistryType`, `Name`, `Version` and `URL`. `Remote` has `TransportType` and `URL`.
 
 ### Change
 
 | Field | Type | JSON |
 |-------|------|------|
 | `ID` | `string` | `id` |
+| `SnapshotID` | `string` | `snapshot_id` |
 | `ServerName` | `string` | `server_name` |
 | `ChangeType` | `string` | `change_type` (`new`, `updated`, `removed`) |
 | `PreviousVersion` | `string` | `previous_version` |
 | `NewVersion` | `string` | `new_version` |
 | `FieldChanges` | `[]FieldChange` | `field_changes` |
 | `Server` | `*Server` | `server` |
+| `PreviousServer` | `*Server` | `previous_server` |
 | `DetectedAt` | `time.Time` | `detected_at` |
 
 `FieldChange` has `Field string`, `OldValue interface{}` and `NewValue interface{}`.
@@ -48,14 +51,17 @@ All types are in package `client` and carry the JSON tags shown. Fields marked `
 | `Channels` | `[]Channel` | `channels` |
 | `Status` | `string` | `status` (`active`, `paused`) |
 | `CreatedAt`, `UpdatedAt` | `time.Time` | `created_at`, `updated_at` |
+| `LastNotified` | `*time.Time` | `last_notified` |
+| `APIKeyHint` | `string` | `api_key_hint` |
+| `NotificationCount` | `int` | `notification_count` |
 
-`SubscriptionFilter` has `Namespaces`, `Keywords` and `ChangeTypes`, all `[]string`.
+`SubscriptionFilter` has `Namespaces`, `Keywords`, `Servers`, `ChangeTypes` and `PackageTypes`, all `[]string`.
 
-`Channel` has `Type string` and `Config map[string]interface{}`. The config keys per channel type are listed in the [subscriptions API](../api/subscriptions.md#channel-types).
+`Channel` has `Type string` and `Config map[string]interface{}`, which are what you send to create one. Responses add `ID`, `Enabled`, `SuccessCount`, `FailureCount`, `LastSuccess`, `LastFailure` and `LastError`; webhook URLs and secrets in `Config` come back masked. The config keys per channel type are listed in the [subscriptions API](../api/subscriptions.md#channel-types).
 
 ### Stats
 
-`TotalServers`, `TotalChanges`, `TotalSubscriptions`, `ChangesToday`, `ChangesThisWeek` (all `int`). See the [known mismatches](index.md#known-mismatches-with-the-daemon): the daemon uses different field names.
+`TotalSubscriptions`, `ActiveSubscriptions`, `TotalChanges`, `ChangesLast24h`, `TotalNotifications` and `ServerCount` (all `int`), and `LastPollTime` (`time.Time`). These are the fields of `GET /api/v1/stats`.
 
 ## Requests
 
@@ -71,7 +77,7 @@ All types are in package `client` and carry the JSON tags shown. Fields marked `
 |------|--------|
 | `CreateSubscriptionResponse` | embeds `Subscription`, plus `APIKey string` |
 | `ListSubscriptionsResponse` | `Subscriptions []Subscription`, `TotalCount int` (the daemon's `total`, always 1 for a key) |
-| `ListServersResponse` | `Servers []Server`, `TotalCount int` |
+| `ListServersResponse` | `Servers []Server`, `TotalCount int` (the daemon's `count`, the number of servers in this response) |
 | `ListChangesResponse` | `Changes []Change`, `TotalCount int`, `NextCursor string` (the daemon sets neither a cursor nor pages) |
 
 ## Error

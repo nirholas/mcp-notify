@@ -51,38 +51,55 @@ func New(baseURL string, opts ...Option) *Client {
 	return c
 }
 
-// Server represents an MCP server in the registry.
+// Server represents an MCP server as the daemon returns it.
 type Server struct {
-	Name        string            `json:"name"`
-	Description string            `json:"description"`
-	Repository  *Repository       `json:"repository,omitempty"`
-	Version     *VersionDetail    `json:"version_detail,omitempty"`
-	License     string            `json:"license,omitempty"`
-	Links       map[string]string `json:"links,omitempty"`
+	Name          string         `json:"name"`
+	Description   string         `json:"description"`
+	Repository    *Repository    `json:"repository,omitempty"`
+	VersionDetail *VersionDetail `json:"version_detail,omitempty"`
+	Packages      []Package      `json:"packages,omitempty"`
+	Remotes       []Remote       `json:"remotes,omitempty"`
+	CreatedAt     time.Time      `json:"created_at"`
+	UpdatedAt     time.Time      `json:"updated_at"`
 }
 
 // Repository contains repository information.
 type Repository struct {
-	URL   string `json:"url"`
-	Stars int    `json:"stars,omitempty"`
-	Forks int    `json:"forks,omitempty"`
+	URL    string `json:"url"`
+	Source string `json:"source"`
 }
 
 // VersionDetail contains version information.
 type VersionDetail struct {
-	Version string `json:"version,omitempty"`
-	Tag     string `json:"tag,omitempty"`
+	Version  string `json:"version"`
+	IsLatest bool   `json:"is_latest"`
+}
+
+// Package is a package distribution of a server (npm, pypi, and so on).
+type Package struct {
+	RegistryType string `json:"registry_type"`
+	Name         string `json:"name"`
+	Version      string `json:"version,omitempty"`
+	URL          string `json:"url,omitempty"`
+}
+
+// Remote is a remote endpoint a server can be reached at.
+type Remote struct {
+	TransportType string `json:"transport_type"`
+	URL           string `json:"url"`
 }
 
 // Change represents a detected change in the registry.
 type Change struct {
 	ID              string        `json:"id"`
+	SnapshotID      string        `json:"snapshot_id,omitempty"`
 	ServerName      string        `json:"server_name"`
 	ChangeType      string        `json:"change_type"`
 	PreviousVersion string        `json:"previous_version,omitempty"`
 	NewVersion      string        `json:"new_version,omitempty"`
 	FieldChanges    []FieldChange `json:"field_changes,omitempty"`
 	Server          *Server       `json:"server,omitempty"`
+	PreviousServer  *Server       `json:"previous_server,omitempty"`
 	DetectedAt      time.Time     `json:"detected_at"`
 }
 
@@ -103,19 +120,40 @@ type Subscription struct {
 	Status      string             `json:"status"`
 	CreatedAt   time.Time          `json:"created_at"`
 	UpdatedAt   time.Time          `json:"updated_at"`
+
+	// LastNotified is when a notification was last delivered, nil if never.
+	LastNotified *time.Time `json:"last_notified,omitempty"`
+	// APIKeyHint is the last characters of the subscription's API key.
+	APIKeyHint string `json:"api_key_hint,omitempty"`
+	// NotificationCount is how many notifications were sent in the current
+	// rate-limit window.
+	NotificationCount int `json:"notification_count"`
 }
 
 // SubscriptionFilter defines filters for a subscription.
 type SubscriptionFilter struct {
-	Namespaces  []string `json:"namespaces,omitempty"`
-	Keywords    []string `json:"keywords,omitempty"`
-	ChangeTypes []string `json:"change_types,omitempty"`
+	Namespaces   []string `json:"namespaces,omitempty"`
+	Keywords     []string `json:"keywords,omitempty"`
+	ChangeTypes  []string `json:"change_types,omitempty"`
+	Servers      []string `json:"servers,omitempty"`
+	PackageTypes []string `json:"package_types,omitempty"`
 }
 
-// Channel represents a notification channel.
+// Channel is a notification channel. Type and Config are what you send to
+// create one; the daemon adds the rest on responses. Secrets and webhook URLs
+// in Config come back masked.
 type Channel struct {
-	Type   string                 `json:"type"`
-	Config map[string]interface{} `json:"config"`
+	ID      string                 `json:"id,omitempty"`
+	Type    string                 `json:"type"`
+	Config  map[string]interface{} `json:"config"`
+	Enabled bool                   `json:"enabled,omitempty"`
+
+	// Delivery statistics, filled in by the daemon.
+	SuccessCount int        `json:"success_count,omitempty"`
+	FailureCount int        `json:"failure_count,omitempty"`
+	LastSuccess  *time.Time `json:"last_success,omitempty"`
+	LastFailure  *time.Time `json:"last_failure,omitempty"`
+	LastError    string     `json:"last_error,omitempty"`
 }
 
 // CreateSubscriptionRequest is the request to create a subscription.
@@ -140,10 +178,12 @@ type UpdateSubscriptionRequest struct {
 	Channels    []Channel           `json:"channels,omitempty"`
 }
 
-// ListServersResponse is the response for listing servers.
+// ListServersResponse is the response for listing or searching servers.
 type ListServersResponse struct {
-	Servers    []Server `json:"servers"`
-	TotalCount int      `json:"total_count"`
+	Servers []Server `json:"servers"`
+	// TotalCount is the number of servers in this response (the daemon's
+	// "count" field).
+	TotalCount int `json:"count"`
 }
 
 // ListChangesParams are parameters for listing changes.
@@ -167,13 +207,15 @@ type ListSubscriptionsResponse struct {
 	TotalCount    int            `json:"total"`
 }
 
-// Stats contains registry statistics.
+// Stats are the daemon's counters, as returned by GET /api/v1/stats.
 type Stats struct {
-	TotalServers       int `json:"total_servers"`
-	TotalChanges       int `json:"total_changes"`
-	TotalSubscriptions int `json:"total_subscriptions"`
-	ChangesToday       int `json:"changes_today"`
-	ChangesThisWeek    int `json:"changes_this_week"`
+	TotalSubscriptions  int       `json:"total_subscriptions"`
+	ActiveSubscriptions int       `json:"active_subscriptions"`
+	TotalChanges        int       `json:"total_changes"`
+	ChangesLast24h      int       `json:"changes_last_24h"`
+	TotalNotifications  int       `json:"total_notifications"`
+	LastPollTime        time.Time `json:"last_poll_time"`
+	ServerCount         int       `json:"server_count"`
 }
 
 // Error represents an API error.
@@ -195,11 +237,12 @@ func (c *Client) ListServers(ctx context.Context) (*ListServersResponse, error) 
 	return &resp, nil
 }
 
-// SearchServers searches for servers by query.
+// SearchServers returns the registry servers whose name contains query. The
+// daemon returns at most 100 matches.
 func (c *Client) SearchServers(ctx context.Context, query string) (*ListServersResponse, error) {
-	params := url.Values{"q": {query}}
+	params := url.Values{"search": {query}}
 	var resp ListServersResponse
-	if err := c.get(ctx, "/api/v1/servers/search", params, &resp); err != nil {
+	if err := c.get(ctx, "/api/v1/servers", params, &resp); err != nil {
 		return nil, err
 	}
 	return &resp, nil
@@ -212,6 +255,20 @@ func (c *Client) GetServer(ctx context.Context, name string) (*Server, error) {
 		return nil, err
 	}
 	return &resp, nil
+}
+
+// GetServerChanges returns the changes recorded for one server, newest first.
+// A limit outside 1 to 100 becomes the daemon's default of 50.
+func (c *Client) GetServerChanges(ctx context.Context, name string, limit int) ([]Change, error) {
+	params := url.Values{}
+	if limit > 0 {
+		params.Set("limit", fmt.Sprintf("%d", limit))
+	}
+	var resp []Change
+	if err := c.get(ctx, "/api/v1/servers/"+url.PathEscape(name)+"/changes", params, &resp); err != nil {
+		return nil, err
+	}
+	return resp, nil
 }
 
 // ListChanges returns changes based on the provided parameters.
@@ -297,22 +354,24 @@ func (c *Client) DeleteSubscription(ctx context.Context, id string) error {
 	return c.delete(ctx, "/api/v1/subscriptions/"+url.PathEscape(id))
 }
 
-// PauseSubscription pauses a subscription.
+// PauseSubscription pauses a subscription and returns it in its new state.
 func (c *Client) PauseSubscription(ctx context.Context, id string) (*Subscription, error) {
-	var resp Subscription
-	if err := c.post(ctx, "/api/v1/subscriptions/"+url.PathEscape(id)+"/pause", nil, &resp); err != nil {
-		return nil, err
-	}
-	return &resp, nil
+	return c.changeStatus(ctx, id, "pause")
 }
 
-// ResumeSubscription resumes a paused subscription.
+// ResumeSubscription resumes a paused subscription and returns it in its new
+// state.
 func (c *Client) ResumeSubscription(ctx context.Context, id string) (*Subscription, error) {
-	var resp Subscription
-	if err := c.post(ctx, "/api/v1/subscriptions/"+url.PathEscape(id)+"/resume", nil, &resp); err != nil {
+	return c.changeStatus(ctx, id, "resume")
+}
+
+// changeStatus posts a pause or resume action. The daemon answers with only
+// {"status": ...}, so the subscription is fetched afterwards to return it whole.
+func (c *Client) changeStatus(ctx context.Context, id, action string) (*Subscription, error) {
+	if err := c.post(ctx, "/api/v1/subscriptions/"+url.PathEscape(id)+"/"+action, nil, nil); err != nil {
 		return nil, err
 	}
-	return &resp, nil
+	return c.GetSubscription(ctx, id)
 }
 
 // testSubscriptionResponse is the daemon's per-channel test result.
