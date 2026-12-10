@@ -26,7 +26,6 @@ type Config struct {
 type DigestScheduler struct {
 	db         db.Database
 	dispatcher *notifier.Dispatcher
-	cron       *cron.Cron
 }
 
 // NewDigestScheduler creates a new digest scheduler.
@@ -34,16 +33,18 @@ func NewDigestScheduler(cfg Config) *DigestScheduler {
 	return &DigestScheduler{
 		db:         cfg.Database,
 		dispatcher: cfg.Dispatcher,
-		cron:       cron.New(cron.WithSeconds()),
 	}
 }
 
-// Run starts the scheduler.
+// Run starts the scheduler and blocks until ctx ends. Each call builds its own
+// schedule, so a replica that stops and later leads again does not end up with
+// every job twice.
 func (s *DigestScheduler) Run(ctx context.Context) error {
 	log.Info().Msg("Starting digest scheduler")
+	c := cron.New(cron.WithSeconds())
 
 	// Schedule hourly digest (at minute 0)
-	_, err := s.cron.AddFunc("0 0 * * * *", func() {
+	_, err := c.AddFunc("0 0 * * * *", func() {
 		s.sendDigests(context.Background(), types.DigestHourly)
 	})
 	if err != nil {
@@ -51,7 +52,7 @@ func (s *DigestScheduler) Run(ctx context.Context) error {
 	}
 
 	// Schedule daily digest (at 9:00 AM UTC)
-	_, err = s.cron.AddFunc("0 0 9 * * *", func() {
+	_, err = c.AddFunc("0 0 9 * * *", func() {
 		s.sendDigests(context.Background(), types.DigestDaily)
 	})
 	if err != nil {
@@ -59,7 +60,7 @@ func (s *DigestScheduler) Run(ctx context.Context) error {
 	}
 
 	// Schedule weekly digest (Sunday at 9:00 AM UTC)
-	_, err = s.cron.AddFunc("0 0 9 * * 0", func() {
+	_, err = c.AddFunc("0 0 9 * * 0", func() {
 		s.sendDigests(context.Background(), types.DigestWeekly)
 	})
 	if err != nil {
@@ -67,20 +68,20 @@ func (s *DigestScheduler) Run(ctx context.Context) error {
 	}
 
 	// Schedule cleanup (daily at 3:00 AM UTC)
-	_, err = s.cron.AddFunc("0 0 3 * * *", func() {
+	_, err = c.AddFunc("0 0 3 * * *", func() {
 		s.cleanup(context.Background())
 	})
 	if err != nil {
 		return err
 	}
 
-	s.cron.Start()
+	c.Start()
 
 	// Wait for context cancellation
 	<-ctx.Done()
 
 	log.Info().Msg("Stopping digest scheduler")
-	cronCtx := s.cron.Stop()
+	cronCtx := c.Stop()
 	<-cronCtx.Done()
 
 	return ctx.Err()

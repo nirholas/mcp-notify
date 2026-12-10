@@ -103,6 +103,8 @@ restartPolicyType = "on_failure"
 railway service scale --replicas 3
 ```
 
+Every instance serves the API. One of them, chosen with a PostgreSQL advisory lock, polls the registry, sends digests and retries failed notifications, and another takes over if it stops. See [Horizontal Scaling](../guides/self-hosting.md#horizontal-scaling).
+
 ### Vertical Scaling
 
 Adjust resources in Railway dashboard:

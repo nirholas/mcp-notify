@@ -31,6 +31,9 @@ type APIEnv struct {
 	DB db.Database
 	// Manager is the subscription manager the API uses.
 	Manager *subscription.Manager
+	// DatabaseURL is the connection URL of the database behind DB, for tests
+	// that open their own connections to it.
+	DatabaseURL string
 }
 
 var (
@@ -73,8 +76,9 @@ func StartAPIWith(t *testing.T, opts APIOptions) *APIEnv {
 	createDatabase(t, pg, dbName)
 
 	ctx := context.Background()
+	databaseURL := swapDatabase(pg.URL, dbName)
 	store, err := db.New(ctx, config.DatabaseConfig{
-		URL:             swapDatabase(pg.URL, dbName),
+		URL:             databaseURL,
 		MaxConnections:  5,
 		MaxIdleConns:    2,
 		ConnMaxLifetime: 5 * time.Minute,
@@ -128,7 +132,7 @@ func StartAPIWith(t *testing.T, opts APIOptions) *APIEnv {
 		releasePostgres()
 	})
 
-	return &APIEnv{URL: ts.URL, DB: store, Manager: mgr}
+	return &APIEnv{URL: ts.URL, DB: store, Manager: mgr, DatabaseURL: databaseURL}
 }
 
 // SeedChange stores a change as the poller would.

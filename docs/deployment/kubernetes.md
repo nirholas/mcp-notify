@@ -143,6 +143,8 @@ spec:
                   number: 80
 ```
 
+Running more than one replica is safe: all of them serve the API, and one, chosen with a PostgreSQL advisory lock, polls the registry, sends digests and retries failed notifications. If it stops, another takes over. Autoscaling therefore adds API capacity, not polling capacity. The pods need a direct connection to PostgreSQL (not a transaction-mode pooler). See [Horizontal Scaling](../guides/self-hosting.md#horizontal-scaling).
+
 ### HorizontalPodAutoscaler
 
 ```yaml

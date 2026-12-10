@@ -55,6 +55,10 @@ If none of the three is configured, `helm template` and `helm install` stop with
 
 Redis is optional. The bundled subchart (`redis.enabled: true`) needs no setting; with `redis.auth.enabled: true` the password is read from the subchart secret the same way. For your own server set `redis.enabled=false`, `externalRedis.host` and, when it has a password, `externalRedis.existingSecret` (key `externalRedis.existingSecretKey`, default `redis-password`). A plain `externalRedis.password` is refused because it would be stored in the release.
 
+## Replicas
+
+`replicaCount` and the autoscaler can run any number of pods. All of them serve the API; one, elected with a PostgreSQL advisory lock, polls the registry, sends the digest emails and retries failed notifications, and another pod takes over within seconds if it stops. Each pod opens one extra database connection for the election, so connect it to PostgreSQL directly and not through a transaction-mode pooler.
+
 ## Checking the chart
 
 `go test ./test/consistency -run TestChart` renders the chart with `helm template` for each of the cases above and checks the environment of the Deployment and that no ConfigMap carries a password or a URL. The tests skip when `helm` is not installed. They remove the subchart dependencies from a temporary copy of the chart, so they need no network.

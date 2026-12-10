@@ -20,6 +20,7 @@ import (
 	"github.com/nirholas/mcp-notify/internal/api/handlers"
 	"github.com/nirholas/mcp-notify/internal/config"
 	"github.com/nirholas/mcp-notify/internal/db"
+	"github.com/nirholas/mcp-notify/internal/leader"
 	"github.com/nirholas/mcp-notify/internal/notifier"
 	"github.com/nirholas/mcp-notify/internal/poller"
 	"github.com/nirholas/mcp-notify/internal/registry"
@@ -169,21 +170,26 @@ func run(ctx context.Context, cfg *config.Config) error {
 	// Start all components using errgroup
 	g, gCtx := errgroup.WithContext(ctx)
 
-	// Start poller
+	// The registry poller, the retry loop and the digest scheduler must run
+	// on one replica only, or every change would be announced once per
+	// replica. Every replica competes for a PostgreSQL advisory lock; the one
+	// that holds it runs the three, and another takes over if it stops. All
+	// replicas serve the API.
+	elector := leader.New(leader.Config{URL: cfg.Database.URL})
 	g.Go(func() error {
-		log.Info().Msg("Starting registry poller")
-		return registryPoller.Run(gCtx)
-	})
-
-	// Send failed notifications again from the notifications table
-	g.Go(func() error {
-		return dispatcher.RunRetryLoop(gCtx, retryLoopInterval)
-	})
-
-	// Start digest scheduler
-	g.Go(func() error {
-		log.Info().Msg("Starting digest scheduler")
-		return digestScheduler.Run(gCtx)
+		return elector.Run(gCtx,
+			func(ctx context.Context) error {
+				log.Info().Msg("Starting registry poller")
+				return registryPoller.Run(ctx)
+			},
+			// Send failed notifications again from the notifications table
+			func(ctx context.Context) error {
+				return dispatcher.RunRetryLoop(ctx, retryLoopInterval)
+			},
+			func(ctx context.Context) error {
+				return digestScheduler.Run(ctx)
+			},
+		)
 	})
 
 	// Start API server

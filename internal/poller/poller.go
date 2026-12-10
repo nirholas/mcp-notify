@@ -94,11 +94,36 @@ func (p *Poller) initMetrics() {
 	}
 }
 
-// Run starts the polling loop.
+// resume takes the newest stored snapshot as the baseline for the next poll.
+// Whoever polled last, this replica before a restart or another replica while
+// this one was on standby, stored it, so the changes since then are announced
+// once and none are announced twice. With nothing stored, or nothing readable,
+// the next poll is a first poll that announces nothing.
+func (p *Poller) resume(ctx context.Context) {
+	latest, err := p.config.Database.GetLatestSnapshot(ctx)
+	if err != nil {
+		log.Warn().Err(err).Msg("Could not read the stored snapshot, the next poll starts a new baseline")
+		latest = nil
+	}
+	p.mu.Lock()
+	p.lastSnapshot = latest
+	p.mu.Unlock()
+	if latest != nil {
+		log.Info().
+			Time("snapshot_time", latest.Timestamp).
+			Int("server_count", latest.ServerCount).
+			Msg("Resuming from the stored registry snapshot")
+	}
+}
+
+// Run starts the polling loop. It may be called again after it returns, which
+// is what a replica does each time it becomes the leader.
 func (p *Poller) Run(ctx context.Context) error {
 	log.Info().
 		Dur("interval", p.config.PollInterval).
 		Msg("Starting registry poller")
+
+	p.resume(ctx)
 
 	// Do initial poll immediately
 	if err := p.poll(ctx); err != nil {

@@ -12,7 +12,7 @@ MCP Notify watches the MCP Registry, stores every change it sees, and tells subs
 
 | Binary | Source | What it does |
 |--------|--------|--------------|
-| `mcp-notify` | `cmd/mcp-notify` | The daemon: poller, REST API, digest scheduler and optional metrics server in one process |
+| `mcp-notify` | `cmd/mcp-notify` | The daemon: poller, REST API, digest scheduler and optional metrics server in one process. With several replicas, every one serves the API and one leads the background work |
 | `mcp-notify-cli` | `cmd/mcp-notify-cli` | A cobra CLI that calls the REST API through `pkg/client` |
 | `mcp-notify-mcp` | `cmd/mcp-notify-mcp` | A stdio MCP server with four read-only tools: `search_servers`, `get_server`, `list_servers`, `get_stats`. It talks to the registry directly (`MCP_WATCH_REGISTRY_URL` overrides the URL) and does not need the daemon |
 
@@ -45,6 +45,7 @@ graph LR
 | `internal/notifier` | The dispatcher and one sender per channel type |
 | `internal/api` | chi router, handlers and middleware |
 | `internal/scheduler` | Cron jobs for digests and snapshot cleanup |
+| `internal/leader` | Leader election with a PostgreSQL advisory lock, so only one replica polls, sends digests and retries |
 | `internal/db` | PostgreSQL and Redis access, plus the SQL migrations |
 | `internal/config` | Viper-based configuration with the `MCP_WATCH_` environment prefix |
 | `internal/telemetry` | OpenTelemetry setup and the optional Prometheus metrics server |
@@ -56,7 +57,8 @@ There are no user accounts. Creating a subscription returns an API key (`mcpw_` 
 
 ## What is deliberately simple
 
-- The poller keeps the previous snapshot in memory. After a restart the first poll is a new baseline, so changes that happened while the daemon was down are not announced.
+- The poller diffs against the newest snapshot stored in PostgreSQL, which it reads each time it starts leading. After a restart or a take-over by another replica, changes made in between are announced once. With no stored snapshot the first poll is a new baseline and announces nothing.
+- Replicas are safe for the API and not for polling, so the poller, the retry loop and the digest scheduler run only on the replica that holds a PostgreSQL advisory lock (`pg_try_advisory_lock` on a dedicated connection). See [Running several replicas](system-design.md#running-several-replicas).
 - Redis is optional. The daemon connects when `redis.url` is set and continues without it if the connection fails. The router's rate limit is an in-process per-IP limiter (100 requests per minute) and does not use Redis.
 - The daemon applies its goose migration files on startup. See [Database Schema](database.md).
 

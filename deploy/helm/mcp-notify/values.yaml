@@ -1,7 +1,11 @@
 # Default values for mcp-notify
 # This is a YAML-formatted file.
 
-# Number of replicas
+# Number of replicas. Every replica serves the API; one of them, chosen with a
+# PostgreSQL advisory lock, polls the registry, sends digests and retries failed
+# notifications, and another takes over if it stops. More replicas add API
+# capacity and availability, not polling speed. The database must be reachable
+# directly, not through a transaction-mode pooler.
 replicaCount: 2
 
 # Image configuration

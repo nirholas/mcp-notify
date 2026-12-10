@@ -12,8 +12,8 @@ icon: material/graph
 
 1. Fetch every server from the registry with `registry.Client.ListServers`, following the pagination cursor.
 2. Build a snapshot (`diff.Engine.CreateSnapshot`): a map of server name to server plus a content hash.
-3. Compare with the previous in-memory snapshot.
-    - No previous snapshot: record the baseline and report zero changes. The first poll never notifies.
+3. Compare with the previous snapshot. When the poller starts it loads the newest snapshot stored in PostgreSQL, and afterwards it keeps the one it just saved.
+    - No previous snapshot (an empty database): record the baseline and report zero changes. The first poll of a new install never notifies.
     - Same hash: nothing changed.
     - Different hash: `Compare` produces new, updated and removed changes. Updated servers carry per-field changes and the previous and new version.
 4. Save the snapshot to PostgreSQL. A failure is logged and the cycle continues.
@@ -42,7 +42,18 @@ The authentication middleware stores the resolved subscription in the request co
 
 ## Concurrency
 
-The poller, digest scheduler, API server and metrics server each run in their own goroutine under one `errgroup`. The dispatcher bounds concurrent deliveries with a weighted semaphore of 100. The poller delivers changes one after another within a subscription, so the semaphore matters mainly when several callers dispatch at once (for example test sends from the API).
+The poller, retry loop, digest scheduler, API server and metrics server each run in their own goroutine under one `errgroup`. The dispatcher bounds concurrent deliveries with a weighted semaphore of 100. The poller delivers changes one after another within a subscription, so the semaphore matters mainly when several callers dispatch at once (for example test sends from the API).
+
+## Running several replicas
+
+Every replica serves the API. The poller, the notification retry loop and the digest scheduler must run on one replica only, or each change would be announced once per replica. `internal/leader` elects that replica:
+
+1. Each replica opens a dedicated PostgreSQL connection (named `mcp-notify-leader` in `pg_stat_activity`) and calls `pg_try_advisory_lock` with a fixed key. The replica that gets the lock is the leader. The others wait and try again every 5 seconds.
+2. The leader starts the three workers and checks every 5 seconds that its connection still holds the lock.
+3. The lock belongs to the connection. When the leader stops, the daemon unlocks and closes the connection. When the leader crashes or its connection drops, PostgreSQL releases the lock. Either way a standby takes it on its next try.
+4. A leader that finds the lock gone cancels its workers and waits for them to return before competing again, so a replica never works without the lock. The workers start afresh each time it leads: the poller reloads the newest stored snapshot, the digest scheduler builds a new schedule.
+
+If PostgreSQL cannot be reached, a replica stays on standby and keeps trying. The same applies to a network partition: a cut-off leader notices within one check and stops, and a standby can only take the lock after PostgreSQL has dropped the old session, so there can be a short gap with no leader but not a lasting overlap. A digest run already in progress is allowed to finish. The election needs a direct PostgreSQL connection, because a transaction-mode pooler does not keep a session lock on one connection.
 
 ## Configuration
 

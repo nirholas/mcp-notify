@@ -293,7 +293,14 @@ services:
       replicas: 3
 ```
 
-Every instance runs the HTTP API and its own registry poller. The daemon has no mode setting to split them and takes no distributed lock for polling, so start with a single instance and add replicas only if you need the extra API capacity.
+Replicas are safe. Every instance serves the HTTP API, and the instances share one PostgreSQL database. Only one of them, the leader, polls the registry, sends the digest emails and retries failed notifications, so a change is announced once however many replicas run. The leader is whichever instance holds a PostgreSQL advisory lock on a dedicated database connection. If it stops, crashes or loses its connection, another instance takes over within a few seconds and continues from the last stored snapshot. There is nothing to configure.
+
+Things to know when you run more than one:
+
+- Each instance opens one extra connection to PostgreSQL for the election, on top of the pool. Connect to PostgreSQL directly: a pooler in transaction mode (PgBouncer, for example) does not keep a session-level lock on one connection.
+- Adding replicas adds API capacity and availability. It does not make polling faster: one instance does the polling.
+- The log line `Leader election: this replica is the leader` shows which instance leads.
+- Redis is not used for the election.
 
 ---
 
