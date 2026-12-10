@@ -70,4 +70,4 @@ Built for production:
 - Webhook signature verification
 - Rate limiting per key
 - Retry with exponential backoff
-- Dead letter queue for failures
+- Failed deliveries retried from the database, then marked dead_letter

@@ -150,7 +150,7 @@ Your endpoint must return a 2xx status. Any other status, or no answer within th
 
 ### Retry Behavior
 
-The sender retries a failed request up to `notifications.webhook.retry_attempts` times (default 3), waiting `retry_delay` (default 2 seconds) multiplied by the attempt number. A delivery that still fails is queued for retry by the dispatcher, and once its maximum attempts are used the notification is marked `dead_letter` in the database.
+The sender retries a failed request up to `notifications.webhook.retry_attempts` times (default 3), waiting `retry_delay` (default 2 seconds) multiplied by the attempt number. A delivery that still fails is stored as `pending` and sent again by the dispatcher with exponential backoff, and once the first send and `notifications.delivery.max_retries` retries are used the notification is marked `dead_letter` in the database.
 
 ---
 

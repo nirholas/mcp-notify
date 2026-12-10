@@ -430,7 +430,7 @@ is_valid = verify_signature(
 
 ### Retry Behavior
 
-A failed delivery is retried by the webhook sender up to `notifications.webhook.retry_attempts` times (default 3), waiting `retry_delay` (default 2s) multiplied by the attempt number. Deliveries that still fail go to the dispatcher's retry queue; once its maximum attempts are used, the notification is marked `dead_letter` in the database.
+A failed delivery is retried by the webhook sender up to `notifications.webhook.retry_attempts` times (default 3), waiting `retry_delay` (default 2s) multiplied by the attempt number. Deliveries that still fail are stored as `pending` in the `notifications` table and sent again with exponential backoff (5s doubling, capped at one hour). After the first send and `notifications.delivery.max_retries` retries (default 5) the notification is marked `dead_letter`. Because the queue is the database, it survives a restart.
 
 ---
 

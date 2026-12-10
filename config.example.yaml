@@ -51,6 +51,17 @@ notifications:
   # Set true only if you deliberately notify services on your own network.
   allow_private_targets: false
 
+  # A failed notification is stored and sent again from the database with
+  # exponential backoff (retry_base_delay, doubled each time, capped at 1h).
+  # After the first send and max_retries retries it is marked dead_letter.
+  # A channel that fails circuit_threshold times in a row is paused for
+  # circuit_timeout, then probed once.
+  delivery:
+    max_retries: 5
+    retry_base_delay: 5s
+    circuit_threshold: 5
+    circuit_timeout: 5m
+
   discord:
     enabled: true
     rate_limit: "30/min"

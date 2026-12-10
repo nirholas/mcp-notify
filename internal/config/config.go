@@ -74,6 +74,23 @@ type RedisConfig struct {
 	PoolSize     int           `mapstructure:"pool_size"`
 }
 
+// DeliveryConfig holds the retry and circuit breaker settings that apply to
+// every channel type. A zero value means "use the default".
+type DeliveryConfig struct {
+	// MaxRetries is how many times a failed notification is sent again after
+	// the first attempt before it is marked dead_letter. Default 5.
+	MaxRetries int `mapstructure:"max_retries"`
+	// RetryBaseDelay is the wait before the first retry. It doubles with each
+	// further retry and is capped at one hour. Default 5s.
+	RetryBaseDelay time.Duration `mapstructure:"retry_base_delay"`
+	// CircuitThreshold is how many consecutive failures pause a channel.
+	// Default 5.
+	CircuitThreshold int `mapstructure:"circuit_threshold"`
+	// CircuitTimeout is how long a paused channel waits before one probe
+	// delivery is let through. Default 5m.
+	CircuitTimeout time.Duration `mapstructure:"circuit_timeout"`
+}
+
 // NotificationsConfig holds notification channel configurations.
 type NotificationsConfig struct {
 	Discord DiscordConfig `mapstructure:"discord"`
@@ -81,6 +98,10 @@ type NotificationsConfig struct {
 	Email   EmailConfig   `mapstructure:"email"`
 	Webhook WebhookConfig `mapstructure:"webhook"`
 	RSS     RSSConfig     `mapstructure:"rss"`
+
+	// Delivery tunes how a failed notification is retried and when a failing
+	// channel is paused.
+	Delivery DeliveryConfig `mapstructure:"delivery"`
 
 	// AllowPrivateTargets lets webhook, Slack, Discord and Teams channels and the
 	// webhook test endpoint connect to loopback, private and link-local
@@ -264,6 +285,11 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("notifications.webhook.max_body_size", 1048576) // 1MB
 
 	v.SetDefault("notifications.allow_private_targets", false)
+
+	v.SetDefault("notifications.delivery.max_retries", 5)
+	v.SetDefault("notifications.delivery.retry_base_delay", "5s")
+	v.SetDefault("notifications.delivery.circuit_threshold", 5)
+	v.SetDefault("notifications.delivery.circuit_timeout", "5m")
 
 	v.SetDefault("notifications.rss.enabled", true)
 	v.SetDefault("notifications.rss.items_per_feed", 100)

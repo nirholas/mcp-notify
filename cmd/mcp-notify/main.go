@@ -33,6 +33,10 @@ var (
 	BuildDate = "unknown"
 )
 
+// retryLoopInterval is how often the daemon looks for notifications whose
+// retry time has arrived.
+const retryLoopInterval = 5 * time.Second
+
 func main() {
 	// Initialize logging
 	setupLogging()
@@ -157,6 +161,11 @@ func run(ctx context.Context, cfg *config.Config) error {
 	g.Go(func() error {
 		log.Info().Msg("Starting registry poller")
 		return registryPoller.Run(gCtx)
+	})
+
+	// Send failed notifications again from the notifications table
+	g.Go(func() error {
+		return dispatcher.RunRetryLoop(gCtx, retryLoopInterval)
 	})
 
 	// Start digest scheduler

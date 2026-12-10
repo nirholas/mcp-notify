@@ -18,6 +18,7 @@ import (
 
 	"github.com/nirholas/mcp-notify/internal/config"
 	"github.com/nirholas/mcp-notify/internal/db"
+	"github.com/nirholas/mcp-notify/internal/netguard"
 	"github.com/nirholas/mcp-notify/internal/notifier/discord"
 	"github.com/nirholas/mcp-notify/internal/notifier/email"
 	"github.com/nirholas/mcp-notify/internal/notifier/slack"
@@ -34,28 +35,32 @@ var (
 
 // Common errors
 var (
-	ErrCircuitOpen     = errors.New("circuit breaker is open")
-	ErrNoSender        = errors.New("no sender registered for channel type")
-	ErrMaxRetriesExceeded = errors.New("maximum retries exceeded")
+	ErrCircuitOpen = errors.New("circuit breaker is open")
+	ErrNoSender    = errors.New("no sender registered for channel type")
+)
+
+// Notification states stored in the notifications table.
+const (
+	statusPending    = "pending"
+	statusSent       = "sent"
+	statusFailed     = "failed"
+	statusDeadLetter = "dead_letter"
+)
+
+// Default delivery settings, applied when the configuration leaves a value at zero.
+const (
+	defaultMaxRetries       = 5
+	defaultRetryBaseDelay   = 5 * time.Second
+	defaultCircuitThreshold = 5
+	defaultCircuitTimeout   = 5 * time.Minute
+	maxRetryDelay           = time.Hour
+	retryBatchSize          = 100
 )
 
 // Sender is the interface for notification senders.
 type Sender interface {
 	Send(ctx context.Context, channel *types.Channel, change *types.Change) error
 	Type() types.ChannelType
-}
-
-// CircuitBreaker implements the circuit breaker pattern to prevent
-// hammering failed notification channels.
-type CircuitBreaker struct {
-	mu            sync.RWMutex
-	failures      int
-	successes     int
-	lastFailure   time.Time
-	state         CircuitState
-	threshold     int           // Failures to open circuit
-	timeout       time.Duration // Time to wait before half-open
-	successThreshold int        // Successes needed to close circuit
 }
 
 // CircuitState represents the state of the circuit breaker.
@@ -67,109 +72,128 @@ const (
 	CircuitHalfOpen
 )
 
-// NewCircuitBreaker creates a new circuit breaker.
-func NewCircuitBreaker(threshold int, timeout time.Duration) *CircuitBreaker {
-	return &CircuitBreaker{
-		threshold:        threshold,
-		timeout:          timeout,
-		successThreshold: 3,
-		state:            CircuitClosed,
-	}
+// CircuitBreaker pauses a channel that keeps failing so the daemon stops
+// calling a dead endpoint. It opens after threshold consecutive failures,
+// lets exactly one probe through once timeout has passed, closes when the
+// probe succeeds and reopens when it fails.
+type CircuitBreaker struct {
+	mu        sync.Mutex
+	state     CircuitState
+	failures  int
+	openedAt  time.Time
+	probing   bool
+	threshold int
+	timeout   time.Duration
+	now       func() time.Time
 }
 
-// Allow checks if the circuit allows a request.
+// NewCircuitBreaker creates a closed circuit breaker.
+func NewCircuitBreaker(threshold int, timeout time.Duration) *CircuitBreaker {
+	return &CircuitBreaker{threshold: threshold, timeout: timeout, now: time.Now}
+}
+
+// Allow reports whether a delivery may be attempted. A caller that gets true
+// must report the outcome with RecordSuccess or RecordFailure, or give the
+// permit back with Release.
 func (cb *CircuitBreaker) Allow() bool {
-	cb.mu.RLock()
-	defer cb.mu.RUnlock()
+	cb.mu.Lock()
+	defer cb.mu.Unlock()
 
 	switch cb.state {
 	case CircuitClosed:
 		return true
 	case CircuitOpen:
-		// Check if timeout has passed
-		if time.Since(cb.lastFailure) > cb.timeout {
-			return true // Allow one request (will transition to half-open)
+		if cb.now().Sub(cb.openedAt) < cb.timeout {
+			return false
 		}
-		return false
-	case CircuitHalfOpen:
+		cb.state = CircuitHalfOpen
+		cb.probing = true
+		return true
+	default:
+		if cb.probing {
+			return false
+		}
+		cb.probing = true
 		return true
 	}
-	return false
 }
 
-// RecordSuccess records a successful request.
+// RecordSuccess records a successful delivery and closes the circuit.
 func (cb *CircuitBreaker) RecordSuccess() {
 	cb.mu.Lock()
 	defer cb.mu.Unlock()
 
-	cb.successes++
-	cb.failures = 0
-
-	if cb.state == CircuitHalfOpen && cb.successes >= cb.successThreshold {
-		cb.state = CircuitClosed
-		cb.successes = 0
+	if cb.state != CircuitClosed {
 		log.Info().Msg("Circuit breaker closed")
 	}
+	cb.state = CircuitClosed
+	cb.failures = 0
+	cb.probing = false
 }
 
-// RecordFailure records a failed request.
+// RecordFailure records a failed delivery.
 func (cb *CircuitBreaker) RecordFailure() {
 	cb.mu.Lock()
 	defer cb.mu.Unlock()
 
 	cb.failures++
-	cb.successes = 0
-	cb.lastFailure = time.Now()
+	cb.probing = false
 
-	if cb.state == CircuitClosed && cb.failures >= cb.threshold {
+	switch {
+	case cb.state == CircuitHalfOpen:
 		cb.state = CircuitOpen
+		cb.openedAt = cb.now()
+		log.Warn().Msg("Circuit breaker reopened after a failed probe")
+	case cb.state == CircuitClosed && cb.failures >= cb.threshold:
+		cb.state = CircuitOpen
+		cb.openedAt = cb.now()
 		log.Warn().Int("failures", cb.failures).Msg("Circuit breaker opened")
-	} else if cb.state == CircuitHalfOpen {
-		cb.state = CircuitOpen
-		log.Warn().Msg("Circuit breaker reopened from half-open")
 	}
+}
+
+// Release gives back a permit from Allow when the delivery said nothing about
+// the channel's health (for example a target the server refuses to contact).
+func (cb *CircuitBreaker) Release() {
+	cb.mu.Lock()
+	defer cb.mu.Unlock()
+	cb.probing = false
 }
 
 // State returns the current state of the circuit breaker.
 func (cb *CircuitBreaker) State() CircuitState {
-	cb.mu.RLock()
-	defer cb.mu.RUnlock()
+	cb.mu.Lock()
+	defer cb.mu.Unlock()
 	return cb.state
 }
 
-// RetryItem represents an item in the retry queue.
-type RetryItem struct {
-	ChannelID    string
-	ChangeID     string
-	Attempts     int
-	NextRetry    time.Time
-	MaxAttempts  int
-	LastError    string
+// RetryAt returns when an open circuit will let a probe through.
+func (cb *CircuitBreaker) RetryAt() time.Time {
+	cb.mu.Lock()
+	defer cb.mu.Unlock()
+	return cb.openedAt.Add(cb.timeout)
 }
 
-// Dispatcher routes notifications to the appropriate sender.
+// Dispatcher routes notifications to the appropriate sender, records every
+// delivery in the notifications table, retries failures from that table with
+// exponential backoff, and pauses channels that keep failing.
 type Dispatcher struct {
 	senders         map[types.ChannelType]Sender
+	emailSender     *email.Sender
 	circuitBreakers map[string]*CircuitBreaker // Per-channel circuit breakers
 	database        db.Database
 	sem             *semaphore.Weighted
 	mu              sync.RWMutex
-	retryQueue      []RetryItem
-	retryMu         sync.Mutex
 
 	// Configuration
-	maxRetries        int
-	baseRetryDelay    time.Duration
-	maxConcurrent     int64
-	circuitThreshold  int
-	circuitTimeout    time.Duration
+	maxRetries       int
+	baseRetryDelay   time.Duration
+	circuitThreshold int
+	circuitTimeout   time.Duration
 
 	// Metrics
 	notificationsSent   metric.Int64Counter
 	notificationsFailed metric.Int64Counter
 	notificationLatency metric.Float64Histogram
-	circuitOpened       metric.Int64Counter
-	retryQueueSize      metric.Int64Gauge
 }
 
 // NewDispatcher creates a new notification dispatcher.
@@ -179,30 +203,40 @@ func NewDispatcher(cfg config.NotificationsConfig, database db.Database) (*Dispa
 		circuitBreakers:  make(map[string]*CircuitBreaker),
 		database:         database,
 		sem:              semaphore.NewWeighted(100), // Max 100 concurrent notifications
-		retryQueue:       make([]RetryItem, 0),
-		maxRetries:       5,
-		baseRetryDelay:   time.Second * 5,
-		maxConcurrent:    100,
-		circuitThreshold: 5,
-		circuitTimeout:   time.Minute * 5,
+		maxRetries:       defaultMaxRetries,
+		baseRetryDelay:   defaultRetryBaseDelay,
+		circuitThreshold: defaultCircuitThreshold,
+		circuitTimeout:   defaultCircuitTimeout,
+	}
+	if cfg.Delivery.MaxRetries > 0 {
+		d.maxRetries = cfg.Delivery.MaxRetries
+	}
+	if cfg.Delivery.RetryBaseDelay > 0 {
+		d.baseRetryDelay = cfg.Delivery.RetryBaseDelay
+	}
+	if cfg.Delivery.CircuitThreshold > 0 {
+		d.circuitThreshold = cfg.Delivery.CircuitThreshold
+	}
+	if cfg.Delivery.CircuitTimeout > 0 {
+		d.circuitTimeout = cfg.Delivery.CircuitTimeout
 	}
 
 	// Initialize senders based on config
 	if cfg.Discord.Enabled {
 		d.senders[types.ChannelDiscord] = discord.NewSender(discord.Config{
 			AllowPrivateTargets: cfg.AllowPrivateTargets,
-			RateLimit:     cfg.Discord.RateLimit,
-			RetryAttempts: cfg.Discord.RetryAttempts,
-			RetryDelay:    cfg.Discord.RetryDelay,
+			RateLimit:           cfg.Discord.RateLimit,
+			RetryAttempts:       cfg.Discord.RetryAttempts,
+			RetryDelay:          cfg.Discord.RetryDelay,
 		})
 	}
 
 	if cfg.Slack.Enabled {
 		d.senders[types.ChannelSlack] = slack.NewSender(slack.Config{
 			AllowPrivateTargets: cfg.AllowPrivateTargets,
-			RateLimit:     cfg.Slack.RateLimit,
-			RetryAttempts: cfg.Slack.RetryAttempts,
-			RetryDelay:    cfg.Slack.RetryDelay,
+			RateLimit:           cfg.Slack.RateLimit,
+			RetryAttempts:       cfg.Slack.RetryAttempts,
+			RetryDelay:          cfg.Slack.RetryDelay,
 		})
 	}
 
@@ -221,15 +255,16 @@ func NewDispatcher(cfg config.NotificationsConfig, database db.Database) (*Dispa
 			return nil, fmt.Errorf("failed to create email sender: %w", err)
 		}
 		d.senders[types.ChannelEmail] = emailSender
+		d.emailSender = emailSender
 	}
 
 	if cfg.Webhook.Enabled {
 		d.senders[types.ChannelWebhook] = webhook.NewSender(webhook.Config{
 			AllowPrivateTargets: cfg.AllowPrivateTargets,
-			Timeout:       cfg.Webhook.Timeout,
-			RetryAttempts: cfg.Webhook.RetryAttempts,
-			RetryDelay:    cfg.Webhook.RetryDelay,
-			MaxBodySize:   cfg.Webhook.MaxBodySize,
+			Timeout:             cfg.Webhook.Timeout,
+			RetryAttempts:       cfg.Webhook.RetryAttempts,
+			RetryDelay:          cfg.Webhook.RetryDelay,
+			MaxBodySize:         cfg.Webhook.MaxBodySize,
 		})
 	}
 
@@ -242,8 +277,8 @@ func NewDispatcher(cfg config.NotificationsConfig, database db.Database) (*Dispa
 	// Initialize Teams sender (always enabled, requires config per channel)
 	d.senders[types.ChannelTeams] = teams.NewSender(teams.Config{
 		AllowPrivateTargets: cfg.AllowPrivateTargets,
-		RetryAttempts: 3,
-		RetryDelay:    time.Second * 2,
+		RetryAttempts:       3,
+		RetryDelay:          time.Second * 2,
 	})
 
 	// Initialize metrics
@@ -279,124 +314,6 @@ func (d *Dispatcher) initMetrics() {
 	if err != nil {
 		log.Warn().Err(err).Msg("Failed to create notification latency metric")
 	}
-}
-
-// Dispatch sends a notification for a change through a channel.
-func (d *Dispatcher) Dispatch(ctx context.Context, channel *types.Channel, change *types.Change) error {
-	ctx, span := tracer.Start(ctx, "Dispatch",
-		trace.WithAttributes(
-			attribute.String("channel_type", string(channel.Type)),
-			attribute.String("server_name", change.ServerName),
-		),
-	)
-	defer span.End()
-
-	// Acquire semaphore to limit concurrency
-	if err := d.sem.Acquire(ctx, 1); err != nil {
-		return fmt.Errorf("failed to acquire semaphore: %w", err)
-	}
-	defer d.sem.Release(1)
-
-	start := time.Now()
-	defer func() {
-		if d.notificationLatency != nil {
-			d.notificationLatency.Record(ctx, time.Since(start).Seconds(),
-				metric.WithAttributes(attribute.String("channel_type", string(channel.Type))),
-			)
-		}
-	}()
-
-	// Get sender for channel type
-	d.mu.RLock()
-	sender, ok := d.senders[channel.Type]
-	d.mu.RUnlock()
-
-	if !ok {
-		return fmt.Errorf("no sender registered for channel type: %s", channel.Type)
-	}
-
-	// Create notification record
-	notification := &types.Notification{
-		SubscriptionID: channel.SubscriptionID,
-		ChannelID:      channel.ID,
-		ChangeID:       change.ID,
-		Status:         "pending",
-		CreatedAt:      time.Now().UTC(),
-	}
-
-	// Save notification record
-	if err := d.database.SaveNotification(ctx, notification); err != nil {
-		log.Error().Err(err).Msg("Failed to save notification record")
-	}
-
-	// Send notification
-	err := sender.Send(ctx, channel, change)
-
-	// Update notification status
-	if err != nil {
-		notification.Status = "failed"
-		notification.Error = err.Error()
-		notification.Attempts++
-		if d.notificationsFailed != nil {
-			d.notificationsFailed.Add(ctx, 1,
-				metric.WithAttributes(attribute.String("channel_type", string(channel.Type))),
-			)
-		}
-		span.RecordError(err)
-
-		log.Error().
-			Err(err).
-			Str("channel_type", string(channel.Type)).
-			Str("server_name", change.ServerName).
-			Msg("Failed to send notification")
-	} else {
-		notification.Status = "sent"
-		now := time.Now().UTC()
-		notification.SentAt = &now
-		if d.notificationsSent != nil {
-			d.notificationsSent.Add(ctx, 1,
-				metric.WithAttributes(attribute.String("channel_type", string(channel.Type))),
-			)
-		}
-
-		log.Debug().
-			Str("channel_type", string(channel.Type)).
-			Str("server_name", change.ServerName).
-			Msg("Notification sent successfully")
-	}
-
-	// Update notification record
-	if updateErr := d.database.UpdateNotification(ctx, notification); updateErr != nil {
-		log.Error().Err(updateErr).Msg("Failed to update notification record")
-	}
-
-	// Update channel stats
-	if err := d.updateChannelStats(ctx, channel, err == nil); err != nil {
-		log.Error().Err(err).Msg("Failed to update channel stats")
-	}
-
-	return err
-}
-
-// DispatchBatch sends notifications for multiple changes.
-func (d *Dispatcher) DispatchBatch(ctx context.Context, channel *types.Channel, changes []*types.Change) error {
-	ctx, span := tracer.Start(ctx, "DispatchBatch",
-		trace.WithAttributes(
-			attribute.String("channel_type", string(channel.Type)),
-			attribute.Int("change_count", len(changes)),
-		),
-	)
-	defer span.End()
-
-	var lastErr error
-	for _, change := range changes {
-		if err := d.Dispatch(ctx, channel, change); err != nil {
-			lastErr = err
-			// Continue with other changes even if one fails
-		}
-	}
-
-	return lastErr
 }
 
 // updateChannelStats updates the channel's delivery statistics.
@@ -452,54 +369,298 @@ func (d *Dispatcher) TestChannel(ctx context.Context, channel *types.Channel) er
 	return sender.Send(ctx, channel, testChange)
 }
 
-// DispatchBatchByChannel sends batched notifications for multiple changes to a single channel.
-// This is more efficient than individual dispatches for bulk operations.
-func (d *Dispatcher) DispatchBatchByChannel(ctx context.Context, channel *types.Channel, changes []types.Change) error {
-	ctx, span := tracer.Start(ctx, "DispatchBatchByChannel",
+// retriable reports whether sending the same notification again could succeed.
+// A channel type with no sender and a target the server refuses to contact will
+// fail identically every time.
+func retriable(err error) bool {
+	return !errors.Is(err, ErrNoSender) && !errors.Is(err, netguard.ErrBlockedTarget)
+}
+
+// backoff is the wait after the given number of failed sends: the base delay
+// doubled for each earlier failure, capped at one hour.
+func (d *Dispatcher) backoff(attempts int) time.Duration {
+	if attempts < 1 {
+		attempts = 1
+	}
+	delay := d.baseRetryDelay
+	for i := 1; i < attempts; i++ {
+		delay *= 2
+		if delay >= maxRetryDelay {
+			return maxRetryDelay
+		}
+	}
+	if delay > maxRetryDelay {
+		return maxRetryDelay
+	}
+	return delay
+}
+
+func (d *Dispatcher) senderFor(channelType types.ChannelType) (Sender, error) {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	sender, ok := d.senders[channelType]
+	if !ok {
+		return nil, fmt.Errorf("%w: %s", ErrNoSender, channelType)
+	}
+	return sender, nil
+}
+
+// Dispatch sends a notification for a change through a channel and records the
+// outcome. A failed send that can be retried is stored as pending with the time
+// of its next attempt; RunRetryLoop sends it again from the database. The
+// returned error describes this attempt only.
+func (d *Dispatcher) Dispatch(ctx context.Context, channel *types.Channel, change *types.Change) error {
+	ctx, span := tracer.Start(ctx, "Dispatch",
 		trace.WithAttributes(
 			attribute.String("channel_type", string(channel.Type)),
-			attribute.Int("change_count", len(changes)),
+			attribute.String("server_name", change.ServerName),
 		),
 	)
 	defer span.End()
 
-	if len(changes) == 0 {
-		return nil
+	sender, err := d.senderFor(channel.Type)
+	if err != nil {
+		return err
 	}
 
-	// Check circuit breaker for this channel
+	notification := &types.Notification{
+		ID:             uuid.New(),
+		SubscriptionID: channel.SubscriptionID,
+		ChannelID:      channel.ID,
+		ChangeID:       change.ID,
+		Status:         statusPending,
+		CreatedAt:      time.Now().UTC(),
+	}
+	err = d.attempt(ctx, sender, channel, change, notification, true)
+	if err != nil {
+		span.RecordError(err)
+	}
+	return err
+}
+
+// attempt makes one delivery attempt for a notification and stores the result:
+// inserted when it is new, updated when it is a retry. An open circuit skips
+// the send, uses no attempt, and parks the notification until the circuit
+// would let a probe through.
+func (d *Dispatcher) attempt(ctx context.Context, sender Sender, channel *types.Channel, change *types.Change, n *types.Notification, isNew bool) error {
+	if err := d.sem.Acquire(ctx, 1); err != nil {
+		return fmt.Errorf("failed to acquire semaphore: %w", err)
+	}
+	defer d.sem.Release(1)
+
+	start := time.Now()
+	defer func() {
+		if d.notificationLatency != nil {
+			d.notificationLatency.Record(ctx, time.Since(start).Seconds(),
+				metric.WithAttributes(attribute.String("channel_type", string(channel.Type))),
+			)
+		}
+	}()
+
+	cb := d.getCircuitBreaker(channel.ID.String())
+	if !cb.Allow() {
+		retryAt := cb.RetryAt()
+		n.Status = statusPending
+		n.NextRetry = &retryAt
+		n.Error = ErrCircuitOpen.Error()
+		d.persist(ctx, n, isNew)
+		log.Warn().
+			Str("channel_id", channel.ID.String()).
+			Time("retry_at", retryAt).
+			Msg("Channel paused by circuit breaker, notification waits")
+		return ErrCircuitOpen
+	}
+
+	sendErr := sender.Send(ctx, channel, change)
+	n.Attempts++
+
+	switch {
+	case sendErr == nil:
+		cb.RecordSuccess()
+		now := time.Now().UTC()
+		n.Status = statusSent
+		n.SentAt = &now
+		n.NextRetry = nil
+		n.Error = ""
+		if d.notificationsSent != nil {
+			d.notificationsSent.Add(ctx, 1,
+				metric.WithAttributes(attribute.String("channel_type", string(channel.Type))),
+			)
+		}
+		log.Debug().
+			Str("channel_type", string(channel.Type)).
+			Str("server_name", change.ServerName).
+			Msg("Notification sent successfully")
+
+	case !retriable(sendErr):
+		cb.Release()
+		n.Status = statusFailed
+		n.NextRetry = nil
+		n.Error = sendErr.Error()
+
+	case n.Attempts > d.maxRetries:
+		cb.RecordFailure()
+		n.Status = statusDeadLetter
+		n.NextRetry = nil
+		n.Error = sendErr.Error()
+		log.Error().
+			Err(sendErr).
+			Str("channel_id", channel.ID.String()).
+			Int("attempts", n.Attempts).
+			Msg("Notification gave up after the last retry")
+
+	default:
+		cb.RecordFailure()
+		next := time.Now().UTC().Add(d.backoff(n.Attempts))
+		n.Status = statusPending
+		n.NextRetry = &next
+		n.Error = sendErr.Error()
+	}
+
+	if sendErr != nil {
+		if d.notificationsFailed != nil {
+			d.notificationsFailed.Add(ctx, 1,
+				metric.WithAttributes(attribute.String("channel_type", string(channel.Type))),
+			)
+		}
+		log.Error().
+			Err(sendErr).
+			Str("channel_type", string(channel.Type)).
+			Str("server_name", change.ServerName).
+			Str("status", n.Status).
+			Msg("Failed to send notification")
+	}
+
+	d.persist(ctx, n, isNew)
+
+	if err := d.updateChannelStats(ctx, channel, sendErr == nil); err != nil {
+		log.Error().Err(err).Msg("Failed to update channel stats")
+	}
+
+	return sendErr
+}
+
+// persist writes a notification record, logging rather than failing the
+// delivery when the database is unavailable.
+func (d *Dispatcher) persist(ctx context.Context, n *types.Notification, isNew bool) {
+	var err error
+	if isNew {
+		err = d.database.SaveNotification(ctx, n)
+	} else {
+		err = d.database.UpdateNotification(ctx, n)
+	}
+	if err != nil {
+		log.Error().Err(err).Str("notification_id", n.ID.String()).Msg("Failed to record notification")
+	}
+}
+
+// ProcessRetryQueue sends every pending notification whose retry time has
+// arrived. The queue is the notifications table, so it survives restarts.
+func (d *Dispatcher) ProcessRetryQueue(ctx context.Context) error {
+	pending, err := d.database.GetPendingNotifications(ctx, retryBatchSize)
+	if err != nil {
+		return fmt.Errorf("failed to load pending notifications: %w", err)
+	}
+
+	for i := range pending {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		d.retry(ctx, &pending[i])
+	}
+	return nil
+}
+
+// retry sends one pending notification again, or marks it failed when what it
+// was for no longer exists.
+func (d *Dispatcher) retry(ctx context.Context, n *types.Notification) {
+	giveUp := func(reason string) {
+		n.Status = statusFailed
+		n.NextRetry = nil
+		n.Error = reason
+		d.persist(ctx, n, false)
+	}
+
+	channel, err := d.database.GetChannelByID(ctx, n.ChannelID)
+	if err != nil {
+		log.Error().Err(err).Str("notification_id", n.ID.String()).Msg("Failed to load channel for retry")
+		return
+	}
+	if channel == nil || !channel.Enabled {
+		giveUp("channel no longer exists or was disabled")
+		return
+	}
+	change, err := d.database.GetChangeByID(ctx, n.ChangeID)
+	if err != nil {
+		log.Error().Err(err).Str("notification_id", n.ID.String()).Msg("Failed to load change for retry")
+		return
+	}
+	if change == nil {
+		giveUp("change no longer exists")
+		return
+	}
+	sender, err := d.senderFor(channel.Type)
+	if err != nil {
+		giveUp(err.Error())
+		return
+	}
+
+	_ = d.attempt(ctx, sender, channel, change, n, false)
+}
+
+// RunRetryLoop calls ProcessRetryQueue every interval until ctx is cancelled.
+func (d *Dispatcher) RunRetryLoop(ctx context.Context, interval time.Duration) error {
+	log.Info().Dur("interval", interval).Msg("Starting notification retry loop")
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-ticker.C:
+			if err := d.ProcessRetryQueue(ctx); err != nil && ctx.Err() == nil {
+				log.Error().Err(err).Msg("Retry loop failed to process the queue")
+			}
+		}
+	}
+}
+
+// SendDigest emails one digest of changes to an email channel. It shares the
+// channel's circuit breaker and delivery counters with immediate sends.
+func (d *Dispatcher) SendDigest(ctx context.Context, channel *types.Channel, changes []types.Change, frequency types.DigestFrequency) error {
+	if d.emailSender == nil {
+		return fmt.Errorf("%w: %s", ErrNoSender, types.ChannelEmail)
+	}
+
 	cb := d.getCircuitBreaker(channel.ID.String())
 	if !cb.Allow() {
 		return ErrCircuitOpen
 	}
 
-	var successCount, failCount int
-	var lastErr error
-
-	for i := range changes {
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		default:
-		}
-
-		if err := d.Dispatch(ctx, channel, &changes[i]); err != nil {
-			failCount++
-			lastErr = err
-			cb.RecordFailure()
-		} else {
-			successCount++
-			cb.RecordSuccess()
-		}
+	err := d.emailSender.SendDigestToChannel(ctx, channel, changes, frequency)
+	if err != nil {
+		cb.RecordFailure()
+	} else {
+		cb.RecordSuccess()
 	}
+	if statsErr := d.updateChannelStats(ctx, channel, err == nil); statsErr != nil {
+		log.Error().Err(statsErr).Msg("Failed to update channel stats")
+	}
+	return err
+}
 
-	log.Info().
-		Str("channel_id", channel.ID.String()).
-		Int("success", successCount).
-		Int("failed", failCount).
-		Msg("Batch dispatch completed")
-
-	return lastErr
+// IsDigestChannel reports whether a channel collects changes into a periodic
+// digest instead of notifying on every change.
+func IsDigestChannel(channel *types.Channel) bool {
+	if channel.Type != types.ChannelEmail {
+		return false
+	}
+	switch channel.Config.EmailDigest {
+	case types.DigestHourly, types.DigestDaily, types.DigestWeekly:
+		return true
+	}
+	return false
 }
 
 // getCircuitBreaker gets or creates a circuit breaker for a channel.
@@ -516,403 +677,7 @@ func (d *Dispatcher) getCircuitBreaker(channelID string) *CircuitBreaker {
 	return cb
 }
 
-// EnqueueRetry adds a failed notification to the retry queue.
-func (d *Dispatcher) EnqueueRetry(channelID, changeID string, err error) {
-	d.retryMu.Lock()
-	defer d.retryMu.Unlock()
-
-	// Calculate next retry time with exponential backoff
-	attempts := 1
-	for _, item := range d.retryQueue {
-		if item.ChannelID == channelID && item.ChangeID == changeID {
-			attempts = item.Attempts + 1
-			break
-		}
-	}
-
-	// Exponential backoff: 5s, 10s, 20s, 40s, 80s
-	delay := d.baseRetryDelay * time.Duration(1<<uint(attempts-1))
-	if delay > time.Hour {
-		delay = time.Hour // Cap at 1 hour
-	}
-
-	item := RetryItem{
-		ChannelID:   channelID,
-		ChangeID:    changeID,
-		Attempts:    attempts,
-		NextRetry:   time.Now().Add(delay),
-		MaxAttempts: d.maxRetries,
-		LastError:   err.Error(),
-	}
-
-	// Remove existing entry for same channel/change and add new one
-	newQueue := make([]RetryItem, 0, len(d.retryQueue)+1)
-	for _, existing := range d.retryQueue {
-		if existing.ChannelID != channelID || existing.ChangeID != changeID {
-			newQueue = append(newQueue, existing)
-		}
-	}
-	newQueue = append(newQueue, item)
-	d.retryQueue = newQueue
-
-	log.Debug().
-		Str("channel_id", channelID).
-		Str("change_id", changeID).
-		Int("attempts", attempts).
-		Time("next_retry", item.NextRetry).
-		Msg("Enqueued notification for retry")
-}
-
-// ProcessRetryQueue processes items in the retry queue that are ready for retry.
-func (d *Dispatcher) ProcessRetryQueue(ctx context.Context) error {
-	d.retryMu.Lock()
-	now := time.Now()
-	var readyItems []RetryItem
-	var remainingItems []RetryItem
-
-	for _, item := range d.retryQueue {
-		if now.After(item.NextRetry) {
-			readyItems = append(readyItems, item)
-		} else {
-			remainingItems = append(remainingItems, item)
-		}
-	}
-	d.retryQueue = remainingItems
-	d.retryMu.Unlock()
-
-	if len(readyItems) == 0 {
-		return nil
-	}
-
-	log.Info().Int("count", len(readyItems)).Msg("Processing retry queue")
-
-	var deadLetterItems []RetryItem
-
-	for _, item := range readyItems {
-		select {
-		case <-ctx.Done():
-			// Re-add items that weren't processed
-			d.retryMu.Lock()
-			d.retryQueue = append(d.retryQueue, readyItems...)
-			d.retryMu.Unlock()
-			return ctx.Err()
-		default:
-		}
-
-		// Load channel and change from database
-		channelID, _ := parseUUID(item.ChannelID)
-		changeID, _ := parseUUID(item.ChangeID)
-
-		channel, err := d.database.GetChannelByID(ctx, channelID)
-		if err != nil || channel == nil {
-			log.Error().Str("channel_id", item.ChannelID).Msg("Failed to load channel for retry")
-			continue
-		}
-
-		change, err := d.database.GetChangeByID(ctx, changeID)
-		if err != nil || change == nil {
-			log.Error().Str("change_id", item.ChangeID).Msg("Failed to load change for retry")
-			continue
-		}
-
-		// Attempt to send
-		err = d.Dispatch(ctx, channel, change)
-		if err != nil {
-			if item.Attempts >= item.MaxAttempts {
-				log.Error().
-					Str("channel_id", item.ChannelID).
-					Str("change_id", item.ChangeID).
-					Int("attempts", item.Attempts).
-					Err(err).
-					Msg("Maximum retries exceeded, moving to dead letter")
-				deadLetterItems = append(deadLetterItems, item)
-			} else {
-				// Re-enqueue with incremented attempts
-				d.EnqueueRetry(item.ChannelID, item.ChangeID, err)
-			}
-		} else {
-			log.Info().
-				Str("channel_id", item.ChannelID).
-				Str("change_id", item.ChangeID).
-				Int("attempts", item.Attempts).
-				Msg("Retry successful")
-		}
-	}
-
-	// Save dead letter items (failed permanently)
-	for _, item := range deadLetterItems {
-		if err := d.saveToDeadLetter(ctx, item); err != nil {
-			log.Error().Err(err).Msg("Failed to save to dead letter queue")
-		}
-	}
-
-	return nil
-}
-
-// saveToDeadLetter saves a permanently failed notification to the dead letter queue.
-func (d *Dispatcher) saveToDeadLetter(ctx context.Context, item RetryItem) error {
-	// Update notification status to failed permanently
-	channelID, _ := parseUUID(item.ChannelID)
-	changeID, _ := parseUUID(item.ChangeID)
-
-	notification := &types.Notification{
-		ChannelID: channelID,
-		ChangeID:  changeID,
-		Status:    "dead_letter",
-		Attempts:  item.Attempts,
-		Error:     item.LastError,
-	}
-
-	return d.database.UpdateNotification(ctx, notification)
-}
-
-// GetRetryQueueSize returns the current size of the retry queue.
-func (d *Dispatcher) GetRetryQueueSize() int {
-	d.retryMu.Lock()
-	defer d.retryMu.Unlock()
-	return len(d.retryQueue)
-}
-
-// ClearRetryQueue clears the retry queue.
-func (d *Dispatcher) ClearRetryQueue() {
-	d.retryMu.Lock()
-	defer d.retryMu.Unlock()
-	d.retryQueue = make([]RetryItem, 0)
-}
-
-// DispatchWithCircuitBreaker sends a notification with circuit breaker protection.
-func (d *Dispatcher) DispatchWithCircuitBreaker(ctx context.Context, channel *types.Channel, change *types.Change) error {
-	cb := d.getCircuitBreaker(channel.ID.String())
-
-	if !cb.Allow() {
-		log.Warn().
-			Str("channel_id", channel.ID.String()).
-			Msg("Circuit breaker open, skipping notification")
-		return ErrCircuitOpen
-	}
-
-	err := d.Dispatch(ctx, channel, change)
-	if err != nil {
-		cb.RecordFailure()
-		// Enqueue for retry
-		d.EnqueueRetry(channel.ID.String(), change.ID.String(), err)
-		return err
-	}
-
-	cb.RecordSuccess()
-	return nil
-}
-
 // GetCircuitBreakerState returns the state of a channel's circuit breaker.
 func (d *Dispatcher) GetCircuitBreakerState(channelID string) CircuitState {
-	d.mu.RLock()
-	defer d.mu.RUnlock()
-
-	if cb, exists := d.circuitBreakers[channelID]; exists {
-		return cb.State()
-	}
-	return CircuitClosed
+	return d.getCircuitBreaker(channelID).State()
 }
-
-// ResetCircuitBreaker resets a channel's circuit breaker to closed state.
-func (d *Dispatcher) ResetCircuitBreaker(channelID string) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-
-	if cb, exists := d.circuitBreakers[channelID]; exists {
-		cb.mu.Lock()
-		cb.state = CircuitClosed
-		cb.failures = 0
-		cb.successes = 0
-		cb.mu.Unlock()
-		log.Info().Str("channel_id", channelID).Msg("Circuit breaker reset")
-	}
-}
-
-// parseUUID is a helper to parse UUIDs from strings.
-func parseUUID(s string) (uuid.UUID, error) {
-	return uuid.Parse(s)
-}
-
-// BatchConfig holds configuration for batch processing.
-type BatchConfig struct {
-	MaxBatchSize  int
-	BatchWindow   time.Duration
-	FlushInterval time.Duration
-}
-
-// NotificationBatcher collects notifications and dispatches them in batches.
-type NotificationBatcher struct {
-	dispatcher  *Dispatcher
-	config      BatchConfig
-	mu          sync.Mutex
-	batches     map[string][]*pendingNotification // channel_id -> notifications
-	flushTimer  *time.Timer
-}
-
-type pendingNotification struct {
-	channel *types.Channel
-	change  *types.Change
-	addedAt time.Time
-}
-
-// NewNotificationBatcher creates a new notification batcher.
-func NewNotificationBatcher(dispatcher *Dispatcher, config BatchConfig) *NotificationBatcher {
-	if config.MaxBatchSize == 0 {
-		config.MaxBatchSize = 10
-	}
-	if config.BatchWindow == 0 {
-		config.BatchWindow = time.Second * 30
-	}
-	if config.FlushInterval == 0 {
-		config.FlushInterval = time.Second * 10
-	}
-
-	nb := &NotificationBatcher{
-		dispatcher: dispatcher,
-		config:     config,
-		batches:    make(map[string][]*pendingNotification),
-	}
-
-	return nb
-}
-
-// Add adds a notification to the batch for later dispatch.
-func (nb *NotificationBatcher) Add(channel *types.Channel, change *types.Change) {
-	nb.mu.Lock()
-	defer nb.mu.Unlock()
-
-	channelID := channel.ID.String()
-	nb.batches[channelID] = append(nb.batches[channelID], &pendingNotification{
-		channel: channel,
-		change:  change,
-		addedAt: time.Now(),
-	})
-
-	// Flush if batch size reached
-	if len(nb.batches[channelID]) >= nb.config.MaxBatchSize {
-		go nb.flushChannel(channelID)
-	}
-}
-
-// Flush dispatches all pending notifications.
-func (nb *NotificationBatcher) Flush(ctx context.Context) error {
-	nb.mu.Lock()
-	batches := nb.batches
-	nb.batches = make(map[string][]*pendingNotification)
-	nb.mu.Unlock()
-
-	var lastErr error
-	for channelID, notifications := range batches {
-		if len(notifications) == 0 {
-			continue
-		}
-
-		channel := notifications[0].channel
-		changes := make([]types.Change, len(notifications))
-		for i, n := range notifications {
-			changes[i] = *n.change
-		}
-
-		if err := nb.dispatcher.DispatchBatchByChannel(ctx, channel, changes); err != nil {
-			lastErr = err
-			log.Error().
-				Err(err).
-				Str("channel_id", channelID).
-				Int("count", len(notifications)).
-				Msg("Failed to flush batch")
-		}
-	}
-
-	return lastErr
-}
-
-func (nb *NotificationBatcher) flushChannel(channelID string) {
-	nb.mu.Lock()
-	notifications := nb.batches[channelID]
-	delete(nb.batches, channelID)
-	nb.mu.Unlock()
-
-	if len(notifications) == 0 {
-		return
-	}
-
-	ctx := context.Background()
-	channel := notifications[0].channel
-	changes := make([]types.Change, len(notifications))
-	for i, n := range notifications {
-		changes[i] = *n.change
-	}
-
-	if err := nb.dispatcher.DispatchBatchByChannel(ctx, channel, changes); err != nil {
-		log.Error().
-			Err(err).
-			Str("channel_id", channelID).
-			Msg("Failed to dispatch batch")
-	}
-}
-
-// Start starts the periodic flush timer.
-func (nb *NotificationBatcher) Start(ctx context.Context) {
-	ticker := time.NewTicker(nb.config.FlushInterval)
-	go func() {
-		for {
-			select {
-			case <-ctx.Done():
-				ticker.Stop()
-				// Final flush
-				nb.Flush(context.Background())
-				return
-			case <-ticker.C:
-				nb.FlushOld(ctx)
-			}
-		}
-	}()
-}
-
-// FlushOld flushes notifications that have been waiting longer than the batch window.
-func (nb *NotificationBatcher) FlushOld(ctx context.Context) {
-	nb.mu.Lock()
-	now := time.Now()
-	toFlush := make(map[string][]*pendingNotification)
-
-	for channelID, notifications := range nb.batches {
-		var old, remaining []*pendingNotification
-		for _, n := range notifications {
-			if now.Sub(n.addedAt) > nb.config.BatchWindow {
-				old = append(old, n)
-			} else {
-				remaining = append(remaining, n)
-			}
-		}
-		if len(old) > 0 {
-			toFlush[channelID] = old
-		}
-		if len(remaining) > 0 {
-			nb.batches[channelID] = remaining
-		} else {
-			delete(nb.batches, channelID)
-		}
-	}
-	nb.mu.Unlock()
-
-	for channelID, notifications := range toFlush {
-		if len(notifications) == 0 {
-			continue
-		}
-
-		channel := notifications[0].channel
-		changes := make([]types.Change, len(notifications))
-		for i, n := range notifications {
-			changes[i] = *n.change
-		}
-
-		if err := nb.dispatcher.DispatchBatchByChannel(ctx, channel, changes); err != nil {
-			log.Error().
-				Err(err).
-				Str("channel_id", channelID).
-				Msg("Failed to flush old notifications")
-		}
-	}
-}
-

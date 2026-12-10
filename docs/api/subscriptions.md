@@ -288,7 +288,7 @@ To check a webhook URL before you attach it to a subscription, use [`POST /api/v
 GET /api/v1/subscriptions/{id}/notifications?limit=50
 ```
 
-Requires the subscription's API key. Returns a JSON array of delivery records with `status` (`pending`, `sent`, `failed`, `dead_letter`), `attempts`, `sent_at` and `error`. `limit` defaults to 50, max 100.
+Requires the subscription's API key. Returns a JSON array of delivery records with `status` (`pending` waits for a retry or for a paused channel, `sent`, `failed` will not be retried, `dead_letter` used every retry), `attempts`, `next_retry`, `sent_at` and `error`. `limit` defaults to 50, max 100.
 
 ---
 

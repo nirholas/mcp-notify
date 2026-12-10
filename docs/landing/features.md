@@ -76,7 +76,7 @@ Route notifications to multiple destinations per subscription for redundancy.
 - HMAC-SHA256 signature verification
 - Configurable headers and timeout
 - Retry with exponential backoff
-- Dead letter queue for failures
+- Failed deliveries retried from the database, then marked dead_letter
 
 ### Telegram
 - Bot API integration
