@@ -200,7 +200,7 @@ Create focused subscriptions instead of one broad one:
   "filters": {
     "keywords": ["react", "vue", "frontend", "ui", "component"]
   },
-  "channels": [{"type": "slack", "config": {"webhook_url": "https://hooks.slack.com/frontend"}}]
+  "channels": [{"type": "slack", "config": {"slack_webhook_url": "https://hooks.slack.com/frontend"}}]
 }
 
 // Backend team
@@ -209,7 +209,7 @@ Create focused subscriptions instead of one broad one:
   "filters": {
     "keywords": ["api", "database", "auth", "server", "backend"]
   },
-  "channels": [{"type": "slack", "config": {"webhook_url": "https://hooks.slack.com/backend"}}]
+  "channels": [{"type": "slack", "config": {"slack_webhook_url": "https://hooks.slack.com/backend"}}]
 }
 ```
 
@@ -253,10 +253,10 @@ Use the CLI to test filters against recent changes:
 
 ```bash
 # See all changes first
-mcp-notify-cli changes list --limit 100 --output json > all-changes.json
+mcp-notify-cli changes --limit 100 -o json > all-changes.json
 
 # Then filter locally
-cat all-changes.json | jq '.changes[] | select(.server_name | contains("anthropic"))'
+jq '.[] | select(.server_name | contains("anthropic"))' all-changes.json
 ```
 
 ### Send Test Notification
@@ -264,7 +264,8 @@ cat all-changes.json | jq '.changes[] | select(.server_name | contains("anthropi
 After creating subscription, test it:
 
 ```bash
-mcp-notify-cli subscriptions test your-subscription-id
+curl -X POST http://localhost:8080/api/v1/subscriptions/your-subscription-id/test \
+  -H "X-API-Key: mcpw_<64 hex characters>"
 ```
 
 ---

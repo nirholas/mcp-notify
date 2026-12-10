@@ -27,8 +27,8 @@ Get rich embed notifications in your Discord server when MCP Registry changes oc
 === "CLI"
 
     ```bash
-    mcp-notify-cli subscribe discord \
-      --webhook-url "https://discord.com/api/webhooks/1234567890/abcdefg" \
+    mcp-notify-cli subscribe \
+      --discord-webhook "https://discord.com/api/webhooks/1234567890/abcdefg" \
       --name "MCP Registry Alerts"
     ```
 
@@ -62,7 +62,6 @@ Get rich embed notifications in your Discord server when MCP Registry changes oc
 | `webhook_url` | string | ✅ | Discord webhook URL |
 | `username` | string | ❌ | Custom bot username |
 | `avatar_url` | string | ❌ | Custom bot avatar URL |
-| `thread_id` | string | ❌ | Post to a specific thread |
 
 ### Full Example
 
@@ -124,16 +123,17 @@ Discord webhooks have the following limits:
     1. Verify the webhook URL is correct
     2. Check the webhook hasn't been deleted
     3. Ensure the bot has permission to post in the channel
-    4. Test with: `mcp-notify-cli subscriptions test <id>`
+    4. Send a test notification: `curl -X POST <api-url>/api/v1/subscriptions/<id>/test -H "X-API-Key: <key>"` (the response lists each channel's result)
 
 ??? question "Getting rate limited?"
 
-    Add filters to reduce notification volume:
+    Add filters to reduce notification volume, for example only new servers:
     
     ```bash
-    mcp-notify-cli subscribe discord \
-      --webhook-url "..." \
-      --change-types "new"  # Only new servers
+    curl -X PUT http://localhost:8080/api/v1/subscriptions/<id> \
+      -H "X-API-Key: <key>" \
+      -H "Content-Type: application/json" \
+      -d '{"filters": {"change_types": ["new"]}}'
     ```
 
 ??? question "Embed not formatting correctly?"

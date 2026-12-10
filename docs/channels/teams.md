@@ -26,8 +26,8 @@ Send rich Adaptive Card notifications to Microsoft Teams channels.
 === "CLI"
 
     ```bash
-    mcp-notify-cli subscribe teams \
-      --webhook-url "https://outlook.office.com/webhook/..." \
+    mcp-notify-cli subscribe \
+      --teams-webhook "https://outlook.office.com/webhook/..." \
       --name "MCP Alerts"
     ```
 
@@ -41,7 +41,7 @@ Send rich Adaptive Card notifications to Microsoft Teams channels.
         "channels": [{
           "type": "teams",
           "config": {
-            "webhook_url": "https://outlook.office.com/webhook/..."
+            "teams_webhook_url": "https://outlook.office.com/webhook/..."
           }
         }]
       }'
@@ -51,7 +51,7 @@ Send rich Adaptive Card notifications to Microsoft Teams channels.
 
 | Option | Type | Required | Description |
 |--------|------|----------|-------------|
-| `webhook_url` | string | ✅ | Teams incoming webhook URL |
+| `teams_webhook_url` | string | ✅ | Teams incoming webhook URL |
 
 ## Message Format
 

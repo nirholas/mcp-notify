@@ -16,8 +16,8 @@ Send HTTP POST requests to any endpoint for custom integrations.
 === "CLI"
 
     ```bash
-    mcp-notify-cli subscribe webhook \
-      --url "https://your-server.com/webhook" \
+    mcp-notify-cli subscribe \
+      --webhook "https://your-server.com/webhook" \
       --name "My Integration"
     ```
 

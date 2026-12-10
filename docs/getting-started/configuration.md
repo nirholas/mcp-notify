@@ -117,31 +117,21 @@ The CLI tool uses a separate configuration file at `~/.mcp-notify/config.yaml`:
 
 ```yaml
 # API endpoint (for self-hosted)
-api_url: "http://localhost:8080"
+api_endpoint: "http://localhost:8080"
 
-# Default API key
-api_key: "mcp_xxxxxxxxxxxx"
+# Subscription API key
+api_key: "mcpw_<64 hex characters>"
 
-# Output format (table, json, yaml)
-output: table
+# Registry URL used by watch, diff and servers
+registry_url: "https://registry.modelcontextprotocol.io"
 
-# Default flags
-watch:
-  interval: 5m
-  sound: true
+# Poll interval for watch
+watch_interval: 5m
 
-changes:
-  limit: 50
-  since: 24h
+no_color: false
 ```
 
-### CLI Environment Variables
-
-| Variable | Description |
-|----------|-------------|
-| `MCP_WATCH_API_URL` | API endpoint URL |
-| `MCP_WATCH_API_KEY` | API key for authentication |
-| `MCP_WATCH_OUTPUT` | Default output format |
+Set values with `mcp-notify-cli config set <key> <value>`. The CLI reads this file only. It does not read `MCP_WATCH_*` environment variables, and the `-o table|json|yaml` flag defaults to `table` on every run. See [CLI config](../cli/config.md).
 
 ## Poll Interval Recommendations
 

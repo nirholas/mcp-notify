@@ -352,27 +352,28 @@ The CLI tool allows command-line interaction:
 # Build the CLI
 go build -o mcp-notify-cli ./cmd/mcp-notify-cli
 
-# Configure
-export MCP_WATCH_API_KEY="your-api-key"
-export MCP_WATCH_API_URL="http://localhost:8080/api/v1"
+# Point the CLI at your daemon (saved in ~/.mcp-notify/config.yaml)
+./mcp-notify-cli config set api_endpoint "http://localhost:8080"
 
-# List subscriptions
-./mcp-notify-cli subscriptions list
-
-# Create subscription
-./mcp-notify-cli subscriptions create \
+# Create a subscription (prints its API key once)
+./mcp-notify-cli subscribe \
   --name "CLI Demo" \
-  --keywords "ai,automation" \
+  --filter "ai,automation" \
   --discord-webhook "https://discord.com/api/webhooks/..."
 
-# View changes
-./mcp-notify-cli changes list --since 24h
+# Save that key, then show the subscription
+./mcp-notify-cli config set api_key "mcpw_<64 hex characters>"
+./mcp-notify-cli subscriptions list
 
-# Watch live changes
-./mcp-notify-cli changes watch
+# View changes from the last 24 hours
+./mcp-notify-cli changes --since 24h
+
+# Watch the registry live
+./mcp-notify-cli watch
 
 # Export changes to CSV
-./mcp-notify-cli changes list --format csv > changes.csv
+./mcp-notify-cli changes --limit 100 -o json \
+  | jq -r '.[] | [.detected_at, .type, .server_name] | @csv' > changes.csv
 ```
 
 ---

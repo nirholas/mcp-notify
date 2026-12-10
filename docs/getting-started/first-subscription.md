@@ -32,12 +32,12 @@ graph LR
 
 ### By Namespace
 
-Filter servers by their namespace prefix:
+Filter servers by namespace pattern. The CLI takes one pattern (a `*` at the start or the end is allowed). The API accepts a list.
 
 ```bash
-mcp-notify-cli subscribe discord \
-  --webhook-url "..." \
-  --namespaces "defi,trading,finance"
+mcp-notify-cli subscribe \
+  --discord-webhook "..." \
+  --namespace "io.github.example/*"
 ```
 
 ### By Keywords
@@ -45,9 +45,9 @@ mcp-notify-cli subscribe discord \
 Match servers containing specific keywords in name or description:
 
 ```bash
-mcp-notify-cli subscribe discord \
-  --webhook-url "..." \
-  --keywords "database,sql,postgres,mysql"
+mcp-notify-cli subscribe \
+  --discord-webhook "..." \
+  --filter "database,sql,postgres,mysql"
 ```
 
 ### By Change Type
@@ -60,22 +60,27 @@ Only notify for specific types of changes:
 | `updated` | Existing server was updated |
 | `removed` | Server was removed from registry |
 
+The CLI cannot set change types. Use the API:
+
 ```bash
-mcp-notify-cli subscribe discord \
-  --webhook-url "..." \
-  --change-types "new"  # Only new servers
+curl -X POST http://localhost:8080/api/v1/subscriptions \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "New servers only",
+    "filters": {"change_types": ["new"]},
+    "channels": [{"type": "discord", "config": {"webhook_url": "..."}}]
+  }'
 ```
 
 ### Combined Filters
 
-Filters are combined with AND logic:
+Filters are combined with AND logic. See "Creating via API" below for a request that sets namespaces, keywords and change types together.
 
 ```bash
-mcp-notify-cli subscribe discord \
-  --webhook-url "..." \
-  --namespaces "ai" \
-  --keywords "llm,gpt" \
-  --change-types "new,updated"
+mcp-notify-cli subscribe \
+  --discord-webhook "..." \
+  --namespace "ai*" \
+  --filter "llm,gpt"
 ```
 
 This will notify you only when:
@@ -123,7 +128,7 @@ The response includes your API key for managing the subscription:
 {
   "id": "sub_abc123",
   "name": "AI Tools Monitor",
-  "api_key": "mcp_xxxxxxxxxxxx",
+  "api_key": "mcpw_<64 hex characters>",
   "status": "active",
   "created_at": "2026-01-05T10:00:00Z"
 }
@@ -134,11 +139,15 @@ The response includes your API key for managing the subscription:
 
 ## Managing Subscriptions
 
+Management commands need the subscription's own API key: `mcp-notify-cli config set api_key mcpw_<64 hex characters>`.
+
 ### List Subscriptions
 
 ```bash
 mcp-notify-cli subscriptions list
 ```
+
+The list contains only the subscription that the key belongs to.
 
 ### View Details
 
@@ -161,8 +170,11 @@ mcp-notify-cli subscriptions resume sub_abc123
 Send a test notification to verify your setup:
 
 ```bash
-mcp-notify-cli subscriptions test sub_abc123
+curl -X POST http://localhost:8080/api/v1/subscriptions/sub_abc123/test \
+  -H "X-API-Key: mcpw_<64 hex characters>"
 ```
+
+The response lists the result or error for each channel.
 
 ### Delete
 
@@ -179,13 +191,12 @@ For email subscriptions, configure digest frequency:
 | `immediate` | Send each change as it's detected |
 | `hourly` | Batch changes every hour |
 | `daily` | Daily summary at 9 AM UTC |
-| `weekly` | Weekly summary on Mondays |
+| `weekly` | Weekly summary on Sundays |
 
-```bash
-mcp-notify-cli subscribe email \
-  --email "you@example.com" \
-  --digest daily
-```
+Set the digest in an email channel's config through the API (`"digest": "daily"`). The CLI cannot set it.
+
+!!! warning "Digest delivery is not implemented yet"
+    The value is stored, but the daemon does not send digest emails yet and still sends each change immediately.
 
 ## Best Practices
 

@@ -16,17 +16,12 @@ Receive email notifications with support for immediate alerts or digest summarie
 === "CLI"
 
     ```bash
-    # Immediate notifications
-    mcp-notify-cli subscribe email \
+    mcp-notify-cli subscribe \
       --email "you@example.com" \
       --name "MCP Alerts"
-    
-    # Daily digest
-    mcp-notify-cli subscribe email \
-      --email "you@example.com" \
-      --name "MCP Daily Digest" \
-      --digest daily
     ```
+
+    The CLI cannot set a digest mode. Use the API tab for that.
 
 === "API"
 
@@ -59,7 +54,10 @@ Receive email notifications with support for immediate alerts or digest summarie
 | `immediate` | Send each change as it happens (default) |
 | `hourly` | Batch changes every hour |
 | `daily` | Daily summary at 9 AM UTC |
-| `weekly` | Weekly summary on Mondays at 9 AM UTC |
+| `weekly` | Weekly summary on Sundays at 9 AM UTC |
+
+!!! warning "Digest delivery is not implemented yet"
+    The daemon stores the `digest` value and runs the hourly, daily and weekly digest jobs on schedule, but the digest job only logs. It does not send an email, and channels with a digest value still receive each change immediately. Treat `digest` as reserved for a later release.
 
 ## Server Configuration
 
@@ -136,7 +134,7 @@ Unsubscribe: https://...
     1. Check spam/junk folder
     2. Verify SMTP configuration
     3. Check server logs for SMTP errors
-    4. Test with: `mcp-notify-cli subscriptions test <id>`
+    4. Send a test: `curl -X POST http://localhost:8080/api/v1/subscriptions/<id>/test -H "X-API-Key: <key>"`. The response lists the result or error for each channel.
 
 ??? question "Gmail not working?"
 

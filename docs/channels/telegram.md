@@ -44,11 +44,10 @@ Send notifications to Telegram channels, groups, or direct messages.
 === "CLI"
 
     ```bash
-    mcp-notify-cli subscribe telegram \
-      --bot-token "123456789:ABCdefGHIjklMNOpqrsTUVwxyz" \
-      --chat-id "-1001234567890" \
-      --name "MCP Alerts"
+    mcp-notify-cli subscribe --telegram "-1001234567890" --name "MCP Alerts"
     ```
+
+    The CLI can set only the chat ID. The daemon does not read a global bot token from its configuration, so a channel created this way fails at delivery with `telegram bot token not configured`. Create Telegram channels with the API tab, which sets the token per channel.
 
 === "API"
 
@@ -60,8 +59,8 @@ Send notifications to Telegram channels, groups, or direct messages.
         "channels": [{
           "type": "telegram",
           "config": {
-            "bot_token": "123456789:ABCdefGHIjklMNOpqrsTUVwxyz",
-            "chat_id": "-1001234567890"
+            "telegram_bot_token": "123456789:ABCdefGHIjklMNOpqrsTUVwxyz",
+            "telegram_chat_id": "-1001234567890"
           }
         }]
       }'
@@ -71,10 +70,10 @@ Send notifications to Telegram channels, groups, or direct messages.
 
 | Option | Type | Required | Description |
 |--------|------|----------|-------------|
-| `bot_token` | string | ✅ | Telegram bot token from BotFather |
-| `chat_id` | string | ✅ | Channel/group/user chat ID |
-| `parse_mode` | string | ❌ | `MarkdownV2` (default) or `HTML` |
-| `disable_preview` | boolean | ❌ | Disable link previews |
+| `telegram_bot_token` | string | ✅ | Telegram bot token from BotFather |
+| `telegram_chat_id` | string | ✅ | Channel/group/user chat ID |
+
+Messages are always sent with `MarkdownV2` formatting. There are no options for parse mode or link previews.
 
 ## Message Format
 

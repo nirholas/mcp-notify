@@ -46,33 +46,32 @@ mcp-notify-cli watch
 === ":material-discord: Discord"
 
     ```bash
-    mcp-notify-cli subscribe discord \
-      --webhook-url "https://discord.com/api/webhooks/YOUR_WEBHOOK" \
+    mcp-notify-cli subscribe \
+      --discord-webhook "https://discord.com/api/webhooks/YOUR_WEBHOOK" \
       --name "MCP Alerts"
     ```
 
 === ":material-slack: Slack"
 
     ```bash
-    mcp-notify-cli subscribe slack \
-      --webhook-url "https://hooks.slack.com/services/YOUR/WEBHOOK/URL" \
+    mcp-notify-cli subscribe \
+      --slack-webhook "https://hooks.slack.com/services/YOUR/WEBHOOK/URL" \
       --name "MCP Alerts"
     ```
 
 === ":material-email: Email"
 
     ```bash
-    mcp-notify-cli subscribe email \
+    mcp-notify-cli subscribe \
       --email "you@example.com" \
-      --name "MCP Daily Digest" \
-      --digest daily
+      --name "MCP Alerts"
     ```
 
 === ":material-webhook: Webhook"
 
     ```bash
-    mcp-notify-cli subscribe webhook \
-      --url "https://your-server.com/webhook" \
+    mcp-notify-cli subscribe \
+      --webhook "https://your-server.com/webhook" \
       --name "My Integration"
     ```
 
@@ -81,11 +80,10 @@ mcp-notify-cli watch
 Get only the changes you care about:
 
 ```bash
-mcp-notify-cli subscribe discord \
-  --webhook-url "https://discord.com/api/webhooks/..." \
+mcp-notify-cli subscribe \
+  --discord-webhook "https://discord.com/api/webhooks/..." \
   --name "AI Tools Only" \
-  --keywords "ai,llm,gpt,claude" \
-  --change-types "new,updated"
+  --filter "ai,llm,gpt,claude"
 ```
 
 ## Example Output

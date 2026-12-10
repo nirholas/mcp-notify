@@ -28,8 +28,8 @@ Get Block Kit formatted notifications in your Slack workspace.
 === "CLI"
 
     ```bash
-    mcp-notify-cli subscribe slack \
-      --webhook-url "https://hooks.slack.com/services/T00/B00/xxx" \
+    mcp-notify-cli subscribe \
+      --slack-webhook "https://hooks.slack.com/services/T00/B00/xxx" \
       --name "MCP Registry Alerts"
     ```
 
@@ -43,7 +43,7 @@ Get Block Kit formatted notifications in your Slack workspace.
         "channels": [{
           "type": "slack",
           "config": {
-            "webhook_url": "https://hooks.slack.com/services/T00/B00/xxx"
+            "slack_webhook_url": "https://hooks.slack.com/services/T00/B00/xxx"
           }
         }]
       }'
@@ -53,10 +53,8 @@ Get Block Kit formatted notifications in your Slack workspace.
 
 | Option | Type | Required | Description |
 |--------|------|----------|-------------|
-| `webhook_url` | string | ✅ | Slack webhook URL |
-| `channel` | string | ❌ | Override default channel |
-| `username` | string | ❌ | Custom bot username |
-| `icon_emoji` | string | ❌ | Custom bot emoji |
+| `slack_webhook_url` | string | ✅ | Slack webhook URL |
+| `slack_channel` | string | ❌ | Override default channel |
 
 ### Full Example
 
@@ -64,10 +62,8 @@ Get Block Kit formatted notifications in your Slack workspace.
 {
   "type": "slack",
   "config": {
-    "webhook_url": "https://hooks.slack.com/services/...",
-    "channel": "#mcp-alerts",
-    "username": "MCP Watch",
-    "icon_emoji": ":bell:"
+    "slack_webhook_url": "https://hooks.slack.com/services/...",
+    "slack_channel": "#mcp-alerts"
   }
 }
 ```
@@ -103,14 +99,14 @@ Slack notifications use Block Kit for rich formatting:
 
 ??? question "Messages going to wrong channel?"
 
-    Use the `channel` config option to override:
+    Use the `slack_channel` config option to override:
     
     ```json
     {
       "type": "slack",
       "config": {
-        "webhook_url": "...",
-        "channel": "#correct-channel"
+        "slack_webhook_url": "...",
+        "slack_channel": "#correct-channel"
       }
     }
     ```

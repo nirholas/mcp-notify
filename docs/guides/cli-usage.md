@@ -1,31 +1,20 @@
 # CLI Usage Guide
 
-Master the `mcp-notify-cli` command-line tool for power users.
+Task-oriented examples for `mcp-notify-cli`. Every command and flag below exists in the CLI source. For the complete reference, see the [CLI Reference](../cli/index.md).
 
 ## Installation
-
-### Using Go
 
 ```bash
 go install github.com/nirholas/mcp-notify/cmd/mcp-notify-cli@latest
 ```
 
-### Download Binary
+Or build it from a clone of the repository:
 
 ```bash
-# Linux (amd64)
-curl -L https://github.com/nirholas/mcp-notify/releases/latest/download/mcp-notify-cli-linux-amd64 -o mcp-notify-cli
-
-# macOS (arm64)
-curl -L https://github.com/nirholas/mcp-notify/releases/latest/download/mcp-notify-cli-darwin-arm64 -o mcp-notify-cli
-
-# Windows
-curl -L https://github.com/nirholas/mcp-notify/releases/latest/download/mcp-notify-cli-windows-amd64.exe -o mcp-notify-cli.exe
-
-chmod +x mcp-notify-cli
+go build -o mcp-notify-cli ./cmd/mcp-notify-cli
 ```
 
-### Verify Installation
+Check it works:
 
 ```bash
 mcp-notify-cli version
@@ -35,302 +24,183 @@ mcp-notify-cli version
 
 ## Configuration
 
-### Set API Key
+The CLI reads `$HOME/.mcp-notify/config.yaml` (or the file named by `--config`). It does not read environment variables. There is no `--api-key` flag either, so the key lives in the config file.
 
 ```bash
-# Set for current session
-export MCP_WATCH_API_KEY="your-api-key"
+# Point the CLI at your daemon (default http://localhost:8080)
+mcp-notify-cli config set api_endpoint https://your-instance.example.com
 
-# Or use config file
-mcp-notify-cli config set api-key your-api-key
-```
+# Store a subscription's API key (sent as X-API-Key)
+mcp-notify-cli config set api_key mcpw_<64 hex characters>
 
-### Set API URL (Self-Hosted)
-
-```bash
-export MCP_WATCH_API_URL="https://your-instance.com/api/v1"
-# Or
-mcp-notify-cli config set api-url https://your-instance.com/api/v1
-```
-
-### View Config
-
-```bash
+# Show the config (the key is masked) and where the file lives
 mcp-notify-cli config show
+mcp-notify-cli config path
 ```
+
+See [config](../cli/config.md) for all keys. The `api_endpoint` is the daemon's base URL without `/api/v1`.
 
 ---
 
-## Commands Overview
+## Recent changes
 
+```bash
+# Last 24 hours (the default)
+mcp-notify-cli changes
+
+# Last week, at most 100, as JSON
+mcp-notify-cli changes --since 7d --limit 100 -o json
+
+# Last two hours
+mcp-notify-cli changes --since 2h
 ```
-mcp-notify-cli
-├── changes      # Query registry changes
-├── subscriptions # Manage subscriptions
-├── servers      # Browse tracked servers
-├── config       # CLI configuration
-└── version      # Show version info
+
+`--since` accepts Go durations (`90m`, `24h`) plus `d` for days and `w` for weeks. Output formats are `table` (default), `json` and `yaml`, selected with `-o`. If the daemon is unreachable, `changes` falls back to the registry and says so on stderr. Details: [changes](../cli/changes.md).
+
+## Watching the registry live
+
+`watch` polls the registry directly and prints what changed since its last poll. It does not need a daemon.
+
+```bash
+mcp-notify-cli watch                                   # every minute
+mcp-notify-cli watch --filter "defi,ethereum"          # keyword filter
+mcp-notify-cli watch --namespace "io.github.*" --interval 5m
 ```
+
+The shortest interval is 30 seconds. Press `Ctrl+C` to stop. Details: [watch](../cli/watch.md).
 
 ---
 
-## Changes Commands
+## Subscriptions
 
-### List Recent Changes
+### Create one
 
-```bash
-# Default: last 50 changes
-mcp-notify-cli changes list
-
-# With filters
-mcp-notify-cli changes list --limit 10 --type new
-mcp-notify-cli changes list --since 24h
-mcp-notify-cli changes list --namespace @anthropic
-```
-
-### Output Formats
+`subscribe` is one command with a flag per channel type. There is no `subscriptions create`.
 
 ```bash
-# Table (default)
-mcp-notify-cli changes list
-
-# JSON
-mcp-notify-cli changes list --output json
-
-# YAML
-mcp-notify-cli changes list --output yaml
-
-# Quiet (IDs only)
-mcp-notify-cli changes list --output quiet
+mcp-notify-cli subscribe --name "DeFi servers" \
+  --discord-webhook "https://discord.com/api/webhooks/<id>/<token>" \
+  --filter "defi,swap"
 ```
 
-### Get Change Details
+Other channel flags are `--slack-webhook`, `--webhook`, `--email`, `--telegram <chat-id>` and `--teams-webhook`; you can combine several. `--namespace` adds one namespace pattern and `--save` remembers the subscription by name. The API key is printed once, so store it right away:
 
 ```bash
-mcp-notify-cli changes get chg_abc123
+mcp-notify-cli config set api_key mcpw_<64 hex characters>
 ```
 
-### Watch Mode
+The CLI cannot set a webhook secret, custom headers or an email digest mode. Use the [REST API](../api/subscriptions.md) for those.
 
-```bash
-# Poll for new changes every 30 seconds
-mcp-notify-cli changes watch --interval 30s
-```
-
-### Statistics
-
-```bash
-mcp-notify-cli changes stats --period 7d
-```
-
----
-
-## Subscription Commands
-
-### List Subscriptions
+### Manage them
 
 ```bash
 mcp-notify-cli subscriptions list
-mcp-notify-cli subscriptions list --status active
+mcp-notify-cli subscriptions show <subscription-id>
+mcp-notify-cli subscriptions pause <subscription-id>
+mcp-notify-cli subscriptions resume <subscription-id>
+mcp-notify-cli subscriptions delete <subscription-id> -y      # -y skips the prompt
+mcp-notify-cli subscriptions logs <subscription-id>
 ```
 
-### Create Subscription
+`subscriptions list` needs the API key and shows only the subscription that key belongs to. Name a subscription with `subscribe --save` and you can pass the name instead of the ID. There is no `subscriptions update`; to change filters or channels use `PUT /api/v1/subscriptions/{id}`. See [subscriptions](../cli/subscriptions.md) for the known `pause`, `resume` and `logs` limitations.
+
+### Send a test notification
+
+The CLI has no test command. Call the API, which sends a real test message through every channel of the subscription and reports each result:
 
 ```bash
-# Interactive mode
-mcp-notify-cli subscriptions create -i
-
-# With flags
-mcp-notify-cli subscriptions create \
-  --name "My Alerts" \
-  --keywords "ai,ml" \
-  --change-types "new,updated" \
-  --discord-webhook "https://discord.com/api/webhooks/..."
-```
-
-### Get Subscription Details
-
-```bash
-mcp-notify-cli subscriptions get sub_xyz789
-```
-
-### Update Subscription
-
-```bash
-mcp-notify-cli subscriptions update sub_xyz789 \
-  --name "Updated Name" \
-  --add-keyword "new-keyword"
-```
-
-### Pause/Resume
-
-```bash
-mcp-notify-cli subscriptions pause sub_xyz789
-mcp-notify-cli subscriptions resume sub_xyz789
-```
-
-### Test Notification
-
-```bash
-mcp-notify-cli subscriptions test sub_xyz789
-```
-
-### Delete
-
-```bash
-mcp-notify-cli subscriptions delete sub_xyz789
-mcp-notify-cli subscriptions delete sub_xyz789 --force  # No confirmation
+curl -X POST https://your-instance.example.com/api/v1/subscriptions/<subscription-id>/test \
+  -H "X-API-Key: mcpw_<64 hex characters>"
 ```
 
 ---
 
-## Server Commands
-
-### List Servers
+## Servers
 
 ```bash
-mcp-notify-cli servers list
 mcp-notify-cli servers list --limit 10
-mcp-notify-cli -o json servers list --limit 3
+mcp-notify-cli servers search filesystem --limit 5
+mcp-notify-cli servers show io.github.example/my-server
+mcp-notify-cli servers history io.github.example/my-server
 ```
 
-### Search Servers
+## Comparing snapshots
 
 ```bash
-mcp-notify-cli servers search "claude"
-mcp-notify-cli servers search "filesystem" --limit 5
+mcp-notify-cli diff --help
 ```
 
-The registry matches the query against server names, so a search answers in about a second.
-
-### Get Server Details
-
-```bash
-mcp-notify-cli servers show ac.compare/air-conditioners
-```
+`diff` compares two registry snapshots and can save one to a file. See [diff](../cli/diff.md).
 
 ---
 
-## Scripting Examples
+## Scripting
 
-### Daily Report Script
+With `-o json` the list commands print a bare JSON array, so `jq` paths start with `.[]`.
 
 ```bash
-#!/bin/bash
-# daily-mcp-report.sh
+# Names of servers added or updated in the last 24 hours
+mcp-notify-cli changes --since 24h -o json | jq -r '.[] | "\(.change_type)\t\(.server_name)"'
 
-echo "=== MCP Registry Daily Report ==="
-echo "Generated: $(date)"
-echo ""
-
-echo "## New Servers (Last 24h)"
-mcp-notify-cli changes list --type new --since 24h --output json | jq -r '.changes[].server_name'
-
-echo ""
-echo "## Updated Servers (Last 24h)"
-mcp-notify-cli changes list --type updated --since 24h --output json | jq -r '.changes[].server_name'
-
-echo ""
-echo "## Statistics"
-mcp-notify-cli changes stats --period 24h --output json | jq '.summary'
+# Export a week of changes to CSV
+mcp-notify-cli changes --since 7d --limit 500 -o json | \
+  jq -r '.[] | [.detected_at, .change_type, .server_name, .new_version] | @csv' > changes.csv
 ```
 
-### Monitor and Alert
+A small loop that reports once an hour:
 
 ```bash
 #!/bin/bash
-# monitor-namespace.sh
-
-NAMESPACE="@myorg"
-WEBHOOK="https://discord.com/api/webhooks/..."
-
 while true; do
-  NEW_CHANGES=$(mcp-notify-cli changes list --namespace "$NAMESPACE" --since 5m --output json | jq '.total')
-  
-  if [ "$NEW_CHANGES" -gt 0 ]; then
-    echo "Found $NEW_CHANGES new changes!"
-    # Could trigger additional alerts here
-  fi
-  
-  sleep 300  # Check every 5 minutes
+  count=$(mcp-notify-cli changes --since 1h -o json | jq length)
+  echo "$(date -u +%FT%TZ) $count changes in the last hour"
+  sleep 3600
 done
 ```
 
-### Export Changes to CSV
-
-```bash
-mcp-notify-cli changes list --since 7d --output json | \
-  jq -r '.changes[] | [.detected_at, .change_type, .server_name, .new_version] | @csv' > changes.csv
-```
-
 ---
 
-## Environment Variables
-
-| Variable | Description |
-|----------|-------------|
-| `MCP_WATCH_API_KEY` | API key for authentication |
-| `MCP_WATCH_API_URL` | API base URL |
-| `MCP_WATCH_OUTPUT` | Default output format |
-| `MCP_WATCH_NO_COLOR` | Disable colored output |
-
----
-
-## Tips & Tricks
+## Tips
 
 ### Aliases
 
 ```bash
-# Add to ~/.bashrc or ~/.zshrc
 alias mcpw="mcp-notify-cli"
-alias mcpw-new="mcp-notify-cli changes list --type new --since 24h"
-alias mcpw-watch="mcp-notify-cli changes watch --interval 60s"
+alias mcpw-new="mcp-notify-cli changes --since 24h"
+alias mcpw-watch="mcp-notify-cli watch --interval 1m"
 ```
 
 ### Completion
 
 ```bash
-# Bash
 mcp-notify-cli completion bash > /etc/bash_completion.d/mcp-notify-cli
-
-# Zsh
 mcp-notify-cli completion zsh > "${fpath[1]}/_mcp-notify-cli"
-
-# Fish
 mcp-notify-cli completion fish > ~/.config/fish/completions/mcp-notify-cli.fish
-```
-
-### Quiet Mode for Scripts
-
-```bash
-# Only output IDs for piping
-mcp-notify-cli changes list --output quiet | while read id; do
-  mcp-notify-cli changes get "$id" --output json >> all-changes.json
-done
 ```
 
 ---
 
 ## Troubleshooting
 
-### "API key not configured"
+### "Connection refused" or "Could not connect to API"
 
-```bash
-mcp-notify-cli config set api-key your-api-key
-# Or
-export MCP_WATCH_API_KEY="your-api-key"
-```
+Check which daemon the CLI is calling and that it answers:
 
-### "Connection refused"
-
-Check your API URL:
 ```bash
 mcp-notify-cli config show
-curl -v $(mcp-notify-cli config get api-url)/health
+curl -v http://localhost:8080/health
 ```
 
-### Verbose Mode
+If the endpoint is wrong, run `mcp-notify-cli config set api_endpoint <url>`.
+
+### 401 or "API key required"
+
+The command needs a subscription key and none is stored, or it belongs to another subscription:
 
 ```bash
-mcp-notify-cli --verbose changes list
+mcp-notify-cli config set api_key mcpw_<64 hex characters>
 ```
+
+### Output looks wrong in a script
+
+Pass `-o json` explicitly. `default_output` in the config file is not applied because the `-o` flag defaults to `table`.

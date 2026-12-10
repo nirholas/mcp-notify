@@ -17,8 +17,9 @@ go install github.com/nirholas/mcp-notify/cmd/mcp-notify-cli@latest
 # Servers published or updated in the last 6 hours
 mcp-notify-cli changes --since 6h --limit 10
 
-# Narrow it down
-mcp-notify-cli changes --since 24h --keywords "database,sql"
+# Narrow it down (the CLI's --keywords flag is not applied yet, so filter the JSON)
+mcp-notify-cli -o json changes --since 24h --limit 100 \
+  | jq '.[] | select(.server_name | test("database|sql"))'
 
 # Look something up
 mcp-notify-cli servers search filesystem --limit 5

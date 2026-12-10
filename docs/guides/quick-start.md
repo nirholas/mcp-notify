@@ -59,16 +59,16 @@ chmod +x mcp-notify-cli
 
 ```bash
 # List recent changes
-mcp-notify-cli changes list --limit 10
+mcp-notify-cli changes --limit 10
 
-# Watch for new servers
-mcp-notify-cli changes list --type new --since 24h
+# Changes from the last 24 hours
+mcp-notify-cli changes --since 24h
 ```
 
 ### Create a Subscription
 
 ```bash
-mcp-notify-cli subscriptions create \
+mcp-notify-cli subscribe \
   --name "My Alerts" \
   --discord-webhook "https://discord.com/api/webhooks/..."
 ```
