@@ -237,31 +237,6 @@ func (m *Manager) UpdateLastNotified(ctx context.Context, id uuid.UUID) error {
 	return m.db.UpdateSubscription(ctx, sub)
 }
 
-// SendTestNotification sends a test notification to all channels of a subscription.
-func (m *Manager) SendTestNotification(ctx context.Context, id uuid.UUID) (map[string]string, error) {
-	sub, err := m.db.GetSubscriptionByID(ctx, id)
-	if err != nil {
-		return nil, fmt.Errorf("failed to get subscription: %w", err)
-	}
-	if sub == nil {
-		return nil, fmt.Errorf("subscription not found")
-	}
-
-	channels, err := m.db.GetChannelsForSubscription(ctx, id)
-	if err != nil {
-		return nil, fmt.Errorf("failed to get channels: %w", err)
-	}
-
-	results := make(map[string]string)
-	for _, ch := range channels {
-		// Test notifications are sent through the API layer's dispatcher
-		// Here we validate the channel exists and mark it as ready
-		results[ch.ID.String()] = "sent"
-	}
-
-	return results, nil
-}
-
 // ValidateAPIKey validates an API key and returns the subscription.
 func (m *Manager) ValidateAPIKey(ctx context.Context, apiKey string) (*types.Subscription, error) {
 	apiKeyHash := hashAPIKey(apiKey)

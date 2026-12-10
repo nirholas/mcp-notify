@@ -421,9 +421,20 @@ func (d *Dispatcher) GetSupportedChannels() []types.ChannelType {
 	return channels
 }
 
-// TestChannel sends a test notification to verify channel configuration.
+// TestChannel sends a test notification through the channel's real sender and
+// returns the sender's outcome. A test message is not a registry change, so it
+// is not persisted as a notification and does not touch the channel's delivery
+// counters or circuit breaker.
 func (d *Dispatcher) TestChannel(ctx context.Context, channel *types.Channel) error {
+	d.mu.RLock()
+	sender, ok := d.senders[channel.Type]
+	d.mu.RUnlock()
+	if !ok {
+		return fmt.Errorf("%w: %s", ErrNoSender, channel.Type)
+	}
+
 	testChange := &types.Change{
+		ID:         uuid.New(),
 		ServerName: "test/mcp-server",
 		ChangeType: types.ChangeTypeNew,
 		NewVersion: "1.0.0",
@@ -434,7 +445,7 @@ func (d *Dispatcher) TestChannel(ctx context.Context, channel *types.Channel) er
 		DetectedAt: time.Now().UTC(),
 	}
 
-	return d.Dispatch(ctx, channel, testChange)
+	return sender.Send(ctx, channel, testChange)
 }
 
 // DispatchBatchByChannel sends batched notifications for multiple changes to a single channel.

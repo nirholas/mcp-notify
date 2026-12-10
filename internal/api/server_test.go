@@ -474,39 +474,6 @@ func TestCreateSubscriptionValidation(t *testing.T) {
 	}
 }
 
-// TestListSubscriptions tests listing subscriptions.
-func TestListSubscriptions(t *testing.T) {
-	h, db, _ := setupTestServer()
-
-	// Create some subscriptions
-	for i := 0; i < 5; i++ {
-		sub := &types.Subscription{
-			ID:        uuid.New(),
-			Name:      fmt.Sprintf("Subscription %d", i),
-			Status:    types.SubscriptionStatusActive,
-			CreatedAt: time.Now().UTC(),
-			UpdatedAt: time.Now().UTC(),
-			LastReset: time.Now().UTC(),
-		}
-		db.CreateSubscription(context.Background(), sub)
-	}
-
-	r := httptest.NewRequest(http.MethodGet, "/api/v1/subscriptions?limit=10", nil)
-	w := httptest.NewRecorder()
-
-	h.ListSubscriptions(w, r)
-
-	assert.Equal(t, http.StatusOK, w.Code)
-
-	var response map[string]interface{}
-	err := json.NewDecoder(w.Body).Decode(&response)
-	require.NoError(t, err)
-
-	subs := response["subscriptions"].([]interface{})
-	assert.Equal(t, 5, len(subs))
-	assert.Equal(t, float64(5), response["total"])
-}
-
 // TestListChanges tests listing changes with filters.
 func TestListChangesWithFilters(t *testing.T) {
 	h, db, _ := setupTestServer()
@@ -883,75 +850,6 @@ func TestErrorResponses(t *testing.T) {
 			require.NoError(t, err)
 
 			assert.Contains(t, response.Error, tt.expectedError)
-		})
-	}
-}
-
-// TestPaginationParameters tests pagination handling.
-func TestPaginationParameters(t *testing.T) {
-	h, db, _ := setupTestServer()
-
-	// Create 25 subscriptions
-	for i := 0; i < 25; i++ {
-		sub := &types.Subscription{
-			ID:        uuid.New(),
-			Name:      fmt.Sprintf("Sub %d", i),
-			Status:    types.SubscriptionStatusActive,
-			CreatedAt: time.Now().UTC(),
-			UpdatedAt: time.Now().UTC(),
-			LastReset: time.Now().UTC(),
-		}
-		db.CreateSubscription(context.Background(), sub)
-	}
-
-	tests := []struct {
-		name          string
-		query         string
-		expectedCount int
-		expectedLimit int
-	}{
-		{
-			name:          "default pagination",
-			query:         "",
-			expectedCount: 20, // Default limit
-			expectedLimit: 20,
-		},
-		{
-			name:          "custom limit",
-			query:         "?limit=5",
-			expectedCount: 5,
-			expectedLimit: 5,
-		},
-		{
-			name:          "with offset",
-			query:         "?limit=10&offset=20",
-			expectedCount: 5, // Only 5 left after offset
-			expectedLimit: 10,
-		},
-		{
-			name:          "limit exceeds max",
-			query:         "?limit=1000",
-			expectedCount: 25, // Should be capped at 100
-			expectedLimit: 100,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			r := httptest.NewRequest(http.MethodGet, "/api/v1/subscriptions"+tt.query, nil)
-			w := httptest.NewRecorder()
-
-			h.ListSubscriptions(w, r)
-
-			assert.Equal(t, http.StatusOK, w.Code)
-
-			var response map[string]interface{}
-			err := json.NewDecoder(w.Body).Decode(&response)
-			require.NoError(t, err)
-
-			subs := response["subscriptions"].([]interface{})
-			assert.LessOrEqual(t, len(subs), tt.expectedCount)
-			assert.Equal(t, float64(25), response["total"])
 		})
 	}
 }

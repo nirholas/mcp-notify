@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"net/http"
 	"strings"
 	"time"
@@ -56,20 +57,20 @@ func AuthenticateSubscription(database db.Database) func(http.Handler) http.Hand
 			// Get subscription ID from URL
 			subscriptionIDStr := chi.URLParam(r, "subscriptionID")
 			if subscriptionIDStr == "" {
-				http.Error(w, `{"error": "subscription ID required"}`, http.StatusBadRequest)
+				writeAuthError(w, http.StatusBadRequest, "subscription ID required")
 				return
 			}
 
 			subscriptionID, err := uuid.Parse(subscriptionIDStr)
 			if err != nil {
-				http.Error(w, `{"error": "invalid subscription ID"}`, http.StatusBadRequest)
+				writeAuthError(w, http.StatusBadRequest, "invalid subscription ID")
 				return
 			}
 
 			// Extract API key from request
 			apiKey := extractAPIKey(r)
 			if apiKey == "" {
-				http.Error(w, `{"error": "API key required"}`, http.StatusUnauthorized)
+				writeAuthError(w, http.StatusUnauthorized, "API key required")
 				return
 			}
 
@@ -80,18 +81,18 @@ func AuthenticateSubscription(database db.Database) func(http.Handler) http.Hand
 			sub, err := database.GetSubscriptionByID(r.Context(), subscriptionID)
 			if err != nil {
 				log.Error().Err(err).Msg("Failed to get subscription")
-				http.Error(w, `{"error": "internal server error"}`, http.StatusInternalServerError)
+				writeAuthError(w, http.StatusInternalServerError, "internal server error")
 				return
 			}
 
 			if sub == nil {
-				http.Error(w, `{"error": "subscription not found"}`, http.StatusNotFound)
+				writeAuthError(w, http.StatusNotFound, "subscription not found")
 				return
 			}
 
 			// Verify API key matches
 			if sub.APIKey != apiKeyHash {
-				http.Error(w, `{"error": "invalid API key"}`, http.StatusUnauthorized)
+				writeAuthError(w, http.StatusUnauthorized, "invalid API key")
 				return
 			}
 
@@ -100,6 +101,42 @@ func AuthenticateSubscription(database db.Database) func(http.Handler) http.Hand
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}
+}
+
+// AuthenticateAPIKey authenticates a request by API key alone, for routes that
+// are not scoped to a subscription id. Unlike APIKeyAuth it accepts paused
+// subscriptions, so a paused subscription can still look itself up and resume.
+func AuthenticateAPIKey(database db.Database) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			apiKey := extractAPIKey(r)
+			if apiKey == "" {
+				writeAuthError(w, http.StatusUnauthorized, "API key required")
+				return
+			}
+
+			sub, err := database.GetSubscriptionByAPIKey(r.Context(), hashAPIKey(apiKey))
+			if err != nil {
+				log.Error().Err(err).Msg("Failed to look up subscription by API key")
+				writeAuthError(w, http.StatusInternalServerError, "internal server error")
+				return
+			}
+			if sub == nil {
+				writeAuthError(w, http.StatusUnauthorized, "invalid API key")
+				return
+			}
+
+			ctx := context.WithValue(r.Context(), SubscriptionContextKey, sub)
+			next.ServeHTTP(w, r.WithContext(ctx))
+		})
+	}
+}
+
+// writeAuthError writes {"error": message} as JSON.
+func writeAuthError(w http.ResponseWriter, status int, message string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	json.NewEncoder(w).Encode(map[string]string{"error": message})
 }
 
 // GetSubscriptionFromContext retrieves the authenticated subscription from the context.
@@ -182,7 +219,7 @@ func (rl *RateLimiter) Limit(next http.Handler) http.Handler {
 			w.Header().Set("X-RateLimit-Limit", string(rune(rl.limit)))
 			w.Header().Set("X-RateLimit-Remaining", "0")
 			w.Header().Set("Retry-After", string(rune(int(rl.window.Seconds()))))
-			http.Error(w, `{"error": "rate limit exceeded"}`, http.StatusTooManyRequests)
+			writeAuthError(w, http.StatusTooManyRequests, "rate limit exceeded")
 			return
 		}
 
@@ -240,7 +277,7 @@ func RequireJSON(next http.Handler) http.Handler {
 		if r.Method != http.MethodGet && r.Method != http.MethodDelete && r.Method != http.MethodHead {
 			contentType := r.Header.Get("Content-Type")
 			if !strings.Contains(contentType, "application/json") {
-				http.Error(w, `{"error": "Content-Type must be application/json"}`, http.StatusUnsupportedMediaType)
+				writeAuthError(w, http.StatusUnsupportedMediaType, "Content-Type must be application/json")
 				return
 			}
 		}

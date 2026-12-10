@@ -3,6 +3,7 @@ package handlers
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -15,14 +16,46 @@ import (
 	"github.com/gorilla/feeds"
 	"github.com/rs/zerolog/log"
 
+	apimiddleware "github.com/nirholas/mcp-notify/internal/api/middleware"
 	"github.com/nirholas/mcp-notify/internal/db"
 	"github.com/nirholas/mcp-notify/internal/registry"
 	"github.com/nirholas/mcp-notify/internal/subscription"
 	"github.com/nirholas/mcp-notify/pkg/types"
 )
 
+// ChannelTester sends a test message through a notification channel's real
+// sender and returns the sender's outcome.
+type ChannelTester interface {
+	TestChannel(ctx context.Context, channel *types.Channel) error
+}
+
+// maxChangesLimit is the largest page GET /changes will return.
+const maxChangesLimit = 500
+
+const (
+	defaultFeedItems       = 100
+	defaultFeedTitle       = "MCP Registry Changes"
+	defaultFeedDescription = "Recent changes in the MCP Registry"
+)
+
+// FeedConfig controls the RSS, Atom and JSON feeds.
+type FeedConfig struct {
+	// Disabled turns the three feed routes into 404s.
+	Disabled bool
+	// ItemsPerFeed caps the items in a feed. Zero means 100.
+	ItemsPerFeed int
+	// Title and Description label the feed. Empty means the built-in text.
+	Title       string
+	Description string
+	// BaseURL is the public address readers reach this deployment at. When
+	// set it is the feed's link; otherwise the link is the registry's.
+	BaseURL string
+}
+
 // Config holds handler dependencies.
 type Config struct {
+	ChannelTester   ChannelTester
+	Feed            FeedConfig
 	Database        db.Database
 	Cache           db.Cache
 	SubscriptionMgr *subscription.Manager
@@ -37,6 +70,8 @@ type Handlers struct {
 	cache           db.Cache
 	subscriptionMgr *subscription.Manager
 	registryClient  *registry.Client
+	channelTester   ChannelTester
+	feed            FeedConfig
 	validate        *validator.Validate
 	version         string
 	openAPISpec     []byte
@@ -53,6 +88,8 @@ func New(cfg Config) *Handlers {
 		cache:           cfg.Cache,
 		subscriptionMgr: cfg.SubscriptionMgr,
 		registryClient:  cfg.RegistryClient,
+		channelTester:   cfg.ChannelTester,
+		feed:            cfg.Feed,
 		validate:        validator.New(),
 		version:         version,
 		openAPISpec:     cfg.OpenAPISpec,
@@ -141,8 +178,15 @@ func (h *Handlers) CreateSubscription(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, response)
 }
 
-// ListSubscriptions lists all subscriptions (admin only or limited info).
+// ListSubscriptions returns the subscription that the request's API key
+// belongs to. Subscriptions are owned by their key, so a caller can never list
+// anyone else's. The route is wrapped in AuthenticateAPIKey.
 func (h *Handlers) ListSubscriptions(w http.ResponseWriter, r *http.Request) {
+	sub, ok := subscriptionFromRequest(w, r)
+	if !ok {
+		return
+	}
+
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
 	if limit <= 0 || limit > 100 {
 		limit = 20
@@ -153,16 +197,14 @@ func (h *Handlers) ListSubscriptions(w http.ResponseWriter, r *http.Request) {
 		offset = 0
 	}
 
-	subscriptions, total, err := h.db.ListSubscriptions(r.Context(), limit, offset)
-	if err != nil {
-		log.Error().Err(err).Msg("Failed to list subscriptions")
-		writeError(w, http.StatusInternalServerError, "Failed to list subscriptions", "")
-		return
+	subscriptions := []types.Subscription{*sub}
+	if offset > 0 {
+		subscriptions = []types.Subscription{}
 	}
 
 	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"subscriptions": subscriptions,
-		"total":         total,
+		"total":         1,
 		"limit":         limit,
 		"offset":        offset,
 	})
@@ -170,13 +212,19 @@ func (h *Handlers) ListSubscriptions(w http.ResponseWriter, r *http.Request) {
 
 // GetSubscription returns a single subscription.
 func (h *Handlers) GetSubscription(w http.ResponseWriter, r *http.Request) {
-	sub := r.Context().Value("subscription").(*types.Subscription)
+	sub, ok := subscriptionFromRequest(w, r)
+	if !ok {
+		return
+	}
 	writeJSON(w, http.StatusOK, sub)
 }
 
 // UpdateSubscription updates a subscription.
 func (h *Handlers) UpdateSubscription(w http.ResponseWriter, r *http.Request) {
-	sub := r.Context().Value("subscription").(*types.Subscription)
+	sub, ok := subscriptionFromRequest(w, r)
+	if !ok {
+		return
+	}
 
 	var req types.UpdateSubscriptionRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -201,7 +249,10 @@ func (h *Handlers) UpdateSubscription(w http.ResponseWriter, r *http.Request) {
 
 // DeleteSubscription deletes a subscription.
 func (h *Handlers) DeleteSubscription(w http.ResponseWriter, r *http.Request) {
-	sub := r.Context().Value("subscription").(*types.Subscription)
+	sub, ok := subscriptionFromRequest(w, r)
+	if !ok {
+		return
+	}
 
 	if err := h.subscriptionMgr.Delete(r.Context(), sub.ID); err != nil {
 		log.Error().Err(err).Msg("Failed to delete subscription")
@@ -214,7 +265,10 @@ func (h *Handlers) DeleteSubscription(w http.ResponseWriter, r *http.Request) {
 
 // PauseSubscription pauses a subscription.
 func (h *Handlers) PauseSubscription(w http.ResponseWriter, r *http.Request) {
-	sub := r.Context().Value("subscription").(*types.Subscription)
+	sub, ok := subscriptionFromRequest(w, r)
+	if !ok {
+		return
+	}
 
 	if err := h.subscriptionMgr.Pause(r.Context(), sub.ID); err != nil {
 		log.Error().Err(err).Msg("Failed to pause subscription")
@@ -227,7 +281,10 @@ func (h *Handlers) PauseSubscription(w http.ResponseWriter, r *http.Request) {
 
 // ResumeSubscription resumes a paused subscription.
 func (h *Handlers) ResumeSubscription(w http.ResponseWriter, r *http.Request) {
-	sub := r.Context().Value("subscription").(*types.Subscription)
+	sub, ok := subscriptionFromRequest(w, r)
+	if !ok {
+		return
+	}
 
 	if err := h.subscriptionMgr.Resume(r.Context(), sub.ID); err != nil {
 		log.Error().Err(err).Msg("Failed to resume subscription")
@@ -238,26 +295,69 @@ func (h *Handlers) ResumeSubscription(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"status": "active"})
 }
 
-// TestSubscription sends a test notification to all channels.
-func (h *Handlers) TestSubscription(w http.ResponseWriter, r *http.Request) {
-	sub := r.Context().Value("subscription").(*types.Subscription)
+// channelTestResult is the outcome of one channel's test message.
+type channelTestResult struct {
+	ChannelID uuid.UUID         `json:"channel_id"`
+	Type      types.ChannelType `json:"type"`
+	Success   bool              `json:"success"`
+	Error     string            `json:"error,omitempty"`
+}
 
-	results, err := h.subscriptionMgr.SendTestNotification(r.Context(), sub.ID)
-	if err != nil {
-		log.Error().Err(err).Msg("Failed to send test notification")
-		writeError(w, http.StatusInternalServerError, "Failed to send test notification", "")
+// channelTestTimeout bounds how long one channel may take to accept a test
+// message, so a hung receiver cannot hold the request open.
+const channelTestTimeout = 15 * time.Second
+
+// TestSubscription sends a real test notification through every channel of the
+// subscription and reports each channel's outcome.
+func (h *Handlers) TestSubscription(w http.ResponseWriter, r *http.Request) {
+	sub, ok := subscriptionFromRequest(w, r)
+	if !ok {
 		return
 	}
 
+	if h.channelTester == nil {
+		writeError(w, http.StatusServiceUnavailable, "Notification dispatcher is not available", "")
+		return
+	}
+
+	results := make([]channelTestResult, 0, len(sub.Channels))
+	allOK := true
+	for i := range sub.Channels {
+		channel := &sub.Channels[i]
+		result := channelTestResult{ChannelID: channel.ID, Type: channel.Type, Success: true}
+
+		ctx, cancel := context.WithTimeout(r.Context(), channelTestTimeout)
+		err := h.channelTester.TestChannel(ctx, channel)
+		cancel()
+		if err != nil {
+			result.Success = false
+			result.Error = err.Error()
+			allOK = false
+		}
+		results = append(results, result)
+	}
+
+	message := "Test notification delivered to every channel"
+	switch {
+	case len(results) == 0:
+		message = "Subscription has no channels to test"
+	case !allOK:
+		message = "One or more channels failed the test notification"
+	}
+
 	writeJSON(w, http.StatusOK, map[string]interface{}{
-		"message": "Test notifications sent",
+		"message": message,
+		"success": allOK,
 		"results": results,
 	})
 }
 
 // GetSubscriptionNotifications returns notifications for a subscription.
 func (h *Handlers) GetSubscriptionNotifications(w http.ResponseWriter, r *http.Request) {
-	sub := r.Context().Value("subscription").(*types.Subscription)
+	sub, ok := subscriptionFromRequest(w, r)
+	if !ok {
+		return
+	}
 
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
 	if limit <= 0 || limit > 100 {
@@ -291,16 +391,53 @@ func (h *Handlers) ListChanges(w http.ResponseWriter, r *http.Request) {
 	}
 
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
-	if limit <= 0 || limit > 500 {
+	if limit <= 0 || limit > maxChangesLimit {
 		limit = 100
 	}
 
-	changes, err := h.db.GetChangesSince(r.Context(), since, limit)
+	serverFilter := r.URL.Query().Get("server")
+	typeFilter := types.ChangeType(r.URL.Query().Get("type"))
+	switch typeFilter {
+	case "", types.ChangeTypeNew, types.ChangeTypeUpdated, types.ChangeTypeRemoved:
+	default:
+		writeError(w, http.StatusBadRequest, "Invalid 'type' parameter", "Expected one of: new, updated, removed")
+		return
+	}
+
+	// The store applies the limit before the type filter, so a type filter
+	// reads the maximum page and trims to the requested limit afterwards.
+	fetch := limit
+	if typeFilter != "" {
+		fetch = maxChangesLimit
+	}
+
+	var changes []types.Change
+	var err error
+	if serverFilter != "" {
+		changes, err = h.db.GetChangesForServer(r.Context(), serverFilter, fetch)
+	} else {
+		changes, err = h.db.GetChangesSince(r.Context(), since, fetch)
+	}
 	if err != nil {
 		log.Error().Err(err).Msg("Failed to get changes")
 		writeError(w, http.StatusInternalServerError, "Failed to get changes", "")
 		return
 	}
+
+	filtered := make([]types.Change, 0, len(changes))
+	for _, c := range changes {
+		if c.DetectedAt.Before(since) {
+			continue
+		}
+		if typeFilter != "" && c.ChangeType != typeFilter {
+			continue
+		}
+		filtered = append(filtered, c)
+		if len(filtered) == limit {
+			break
+		}
+	}
+	changes = filtered
 
 	writeJSON(w, http.StatusOK, types.ChangesResponse{
 		Changes:    changes,
@@ -387,6 +524,11 @@ func (h *Handlers) GetServerChanges(w http.ResponseWriter, r *http.Request) {
 
 // RSSFeed returns an RSS feed of recent changes.
 func (h *Handlers) RSSFeed(w http.ResponseWriter, r *http.Request) {
+	if h.feed.Disabled {
+		writeError(w, http.StatusNotFound, "Feeds are disabled", "")
+		return
+	}
+
 	feed, err := h.buildFeed(r)
 	if err != nil {
 		log.Error().Err(err).Msg("Failed to build feed")
@@ -406,6 +548,11 @@ func (h *Handlers) RSSFeed(w http.ResponseWriter, r *http.Request) {
 
 // AtomFeed returns an Atom feed of recent changes.
 func (h *Handlers) AtomFeed(w http.ResponseWriter, r *http.Request) {
+	if h.feed.Disabled {
+		writeError(w, http.StatusNotFound, "Feeds are disabled", "")
+		return
+	}
+
 	feed, err := h.buildFeed(r)
 	if err != nil {
 		log.Error().Err(err).Msg("Failed to build feed")
@@ -425,6 +572,11 @@ func (h *Handlers) AtomFeed(w http.ResponseWriter, r *http.Request) {
 
 // JSONFeed returns a JSON feed of recent changes.
 func (h *Handlers) JSONFeed(w http.ResponseWriter, r *http.Request) {
+	if h.feed.Disabled {
+		writeError(w, http.StatusNotFound, "Feeds are disabled", "")
+		return
+	}
+
 	feed, err := h.buildFeed(r)
 	if err != nil {
 		log.Error().Err(err).Msg("Failed to build feed")
@@ -444,16 +596,36 @@ func (h *Handlers) JSONFeed(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handlers) buildFeed(r *http.Request) (*feeds.Feed, error) {
 	// Get recent changes
+	limit := h.feed.ItemsPerFeed
+	if limit <= 0 {
+		limit = defaultFeedItems
+	}
+	title := h.feed.Title
+	if title == "" {
+		title = defaultFeedTitle
+	}
+	description := h.feed.Description
+	if description == "" {
+		description = defaultFeedDescription
+	}
+	link := h.feed.BaseURL
+	if link == "" {
+		link = "https://registry.modelcontextprotocol.io"
+	}
+
 	since := time.Now().Add(-7 * 24 * time.Hour) // Last 7 days
-	changes, err := h.db.GetChangesSince(r.Context(), since, 100)
+	changes, err := h.db.GetChangesSince(r.Context(), since, limit)
 	if err != nil {
 		return nil, err
 	}
+	if len(changes) > limit {
+		changes = changes[:limit]
+	}
 
 	feed := &feeds.Feed{
-		Title:       "MCP Registry Changes",
-		Link:        &feeds.Link{Href: "https://registry.modelcontextprotocol.io"},
-		Description: "Recent changes in the MCP Registry",
+		Title:       title,
+		Link:        &feeds.Link{Href: link},
+		Description: description,
 		Author:      &feeds.Author{Name: "MCP Notify"},
 		Created:     time.Now(),
 	}
@@ -584,6 +756,17 @@ func (h *Handlers) ServeOpenAPIYAML(w http.ResponseWriter, r *http.Request) {
 }
 
 // Helper functions
+
+// subscriptionFromRequest returns the subscription the auth middleware stored
+// on the request, or answers 401 when none is there.
+func subscriptionFromRequest(w http.ResponseWriter, r *http.Request) (*types.Subscription, bool) {
+	sub := apimiddleware.GetSubscriptionFromContext(r.Context())
+	if sub == nil {
+		writeError(w, http.StatusUnauthorized, "API key required", "")
+		return nil, false
+	}
+	return sub, true
+}
 
 func writeJSON(w http.ResponseWriter, status int, data interface{}) {
 	w.Header().Set("Content-Type", "application/json")

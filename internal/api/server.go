@@ -32,6 +32,13 @@ type Config struct {
 	CORS            config.CORSConfig
 	Version         string
 	OpenAPISpec     []byte
+
+	// ChannelTester powers POST /subscriptions/{id}/test. Without it the
+	// endpoint answers 503.
+	ChannelTester handlers.ChannelTester
+
+	// Feed carries the notifications.rss settings.
+	Feed handlers.FeedConfig
 }
 
 // Server is the HTTP API server.
@@ -53,6 +60,8 @@ func NewServer(cfg Config) *Server {
 			RegistryClient:  cfg.RegistryClient,
 			Version:         cfg.Version,
 			OpenAPISpec:     cfg.OpenAPISpec,
+			ChannelTester:   cfg.ChannelTester,
+			Feed:            cfg.Feed,
 		}),
 	}
 
@@ -95,7 +104,7 @@ func (s *Server) setupRouter() {
 		// Subscriptions
 		r.Route("/subscriptions", func(r chi.Router) {
 			r.Post("/", s.handlers.CreateSubscription)
-			r.Get("/", s.handlers.ListSubscriptions)
+			r.With(apimiddleware.AuthenticateAPIKey(s.config.Database)).Get("/", s.handlers.ListSubscriptions)
 
 			r.Route("/{subscriptionID}", func(r chi.Router) {
 				r.Use(apimiddleware.AuthenticateSubscription(s.config.Database))

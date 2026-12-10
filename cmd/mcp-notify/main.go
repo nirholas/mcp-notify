@@ -15,6 +15,7 @@ import (
 
 	apispec "github.com/nirholas/mcp-notify/api"
 	"github.com/nirholas/mcp-notify/internal/api"
+	"github.com/nirholas/mcp-notify/internal/api/handlers"
 	"github.com/nirholas/mcp-notify/internal/config"
 	"github.com/nirholas/mcp-notify/internal/db"
 	"github.com/nirholas/mcp-notify/internal/notifier"
@@ -136,6 +137,14 @@ func run(ctx context.Context, cfg *config.Config) error {
 		CORS:            cfg.Server.CORS,
 		Version:         Version,
 		OpenAPISpec:     apispec.OpenAPISpec,
+		ChannelTester:   dispatcher,
+		Feed: handlers.FeedConfig{
+			Disabled:     !cfg.Notifications.RSS.Enabled,
+			ItemsPerFeed: cfg.Notifications.RSS.ItemsPerFeed,
+			Title:        cfg.Notifications.RSS.Title,
+			Description:  cfg.Notifications.RSS.Description,
+			BaseURL:      cfg.Notifications.RSS.BaseURL,
+		},
 	})
 
 	// Start all components using errgroup
