@@ -5,7 +5,7 @@ description: Search and inspect servers in the official MCP Registry by running 
 
 # MCP Registry search with mcp-notify-mcp
 
-`mcp-notify-mcp` is a small Go MCP server in `cmd/mcp-notify-mcp`. It pages through `GET /v0/servers` on the registry (default `https://registry.modelcontextprotocol.io`) and answers from that list. It is not on npm, so install it with Go.
+`mcp-notify-mcp` is a small Go MCP server in `cmd/mcp-notify-mcp`. It queries the official registry (default `https://registry.modelcontextprotocol.io`) live on every call. It is not on npm, so install it with Go.
 
 ## Install
 
@@ -15,15 +15,9 @@ go install github.com/nirholas/mcp-notify/cmd/mcp-notify-mcp@latest
 
 Prebuilt binaries are also attached to the repo's GitHub releases when a release includes them.
 
-## Required environment
+## Configuration
 
-The binary loads the full mcp-notify configuration at start. That configuration validates a database URL as required, and the MCP server never uses it. If validation fails, the code falls back to a hard coded `https://api.mcpregistry.dev` host that does not answer, and every tool call then fails. Avoid that by exporting a non-empty value in the shell that starts Claude Code:
-
-```bash
-export MCP_WATCH_DATABASE_URL="postgres://unused@localhost/unused"
-```
-
-Nothing connects to it. To point at a different registry, set `MCP_WATCH_REGISTRY_URL`.
+No environment variables are required, and no database is used. To point at a different registry, set `MCP_WATCH_REGISTRY_URL`.
 
 ## Register with Claude Code
 
@@ -31,18 +25,14 @@ Nothing connects to it. To point at a different registry, set `MCP_WATCH_REGISTR
 claude mcp add mcp-notify -- mcp-notify-mcp
 ```
 
-Claude Code passes its own environment to the server, so the exported variable is inherited.
-
 ## Tools
 
 | Tool | Arguments | Behaviour |
 |---|---|---|
-| `search_servers` | `query` (required), `limit` (default 20) | Case-insensitive match against server name and description |
-| `get_server` | `name` (required, exact, case-insensitive) | Description, version, repository URL and source |
+| `search_servers` | `query` (required), `limit` (default 20) | Registry search on the server name |
+| `get_server` | `name` (required, exact, case sensitive) | Description, version, repository URL and source |
 | `list_servers` | `limit` (default 50) | Servers in registry order |
-| `get_stats` | none | JSON with `total_servers` and counts with a description, repository and version |
-
-Every call fetches the whole registry, so expect a short delay on the first call.
+| `get_stats` | none | JSON with `total_servers` and counts with a description, repository and version; reads every registry page, so it can take about a minute |
 
 ## Worked example
 
