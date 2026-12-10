@@ -38,6 +38,12 @@ RUN mkdir -p /etc/nginx/templates && \
         proxy_set_header X-Forwarded-Proto $scheme; \
     } \
     \
+    location = /health { \
+        proxy_pass ${API_URL}/health; \
+        proxy_http_version 1.1; \
+        proxy_set_header Host $host; \
+    } \
+    \
     location / { \
         root /usr/share/nginx/html; \
         index index.html; \

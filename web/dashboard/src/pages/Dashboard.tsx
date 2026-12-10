@@ -1,10 +1,10 @@
 import { StatsCard } from "@/components/StatsCard"
 import { LiveFeed } from "@/components/LiveFeed"
+import { SystemStatus } from "@/components/SystemStatus"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useStats } from "@/lib/hooks"
-import { formatRelativeTime } from "@/lib/utils"
 import { Link } from "react-router-dom"
 import {
   Bell,
@@ -13,7 +13,6 @@ import {
   Send,
   Plus,
   Rss,
-  CheckCircle,
   Clock,
 } from "lucide-react"
 
@@ -105,34 +104,7 @@ export function Dashboard() {
 
         {/* Sidebar */}
         <div className="space-y-6">
-          {/* System Status */}
-          <Card>
-            <CardHeader className="pb-3">
-              <CardTitle className="text-base flex items-center gap-2">
-                <CheckCircle className="h-4 w-4 text-success" />
-                System Status
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="text-sm text-muted-foreground">Registry Connection</span>
-                <span className="flex items-center gap-2 text-sm text-success">
-                  <span className="w-2 h-2 rounded-full bg-success" />
-                  Connected
-                </span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-sm text-muted-foreground">Last Poll</span>
-                <span className="text-sm">
-                  {stats?.last_poll_time ? formatRelativeTime(stats.last_poll_time) : "—"}
-                </span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-sm text-muted-foreground">Poll Interval</span>
-                <span className="text-sm">5 minutes</span>
-              </div>
-            </CardContent>
-          </Card>
+          <SystemStatus />
 
           {/* Quick Actions */}
           <Card>

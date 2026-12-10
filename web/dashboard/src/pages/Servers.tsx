@@ -24,11 +24,16 @@ export function Servers() {
   const navigate = useNavigate()
 
   const { data: allServers, isLoading, error } = useServers()
-  const { data: searchResults } = useSearchServers(search)
+  const searching = search.length >= 2
+  const {
+    data: searchResults,
+    isFetching: searchLoading,
+    error: searchError,
+  } = useSearchServers(search)
   const createMutation = useCreateSubscription()
   const { toast } = useToast()
 
-  const displayedServers = search.length >= 2
+  const displayedServers = searching
     ? searchResults?.servers ?? []
     : allServers?.servers ?? []
 
@@ -63,21 +68,29 @@ export function Servers() {
 
       {/* Search */}
       <FilterBar
-        searchPlaceholder="Search servers by name or description..."
+        searchPlaceholder="Search servers by name..."
         onSearchChange={setSearch}
       />
 
       {/* Results count */}
-      {allServers && (
-        <p className="text-sm text-muted-foreground">
-          {search.length >= 2
-            ? `Found ${searchResults?.count ?? 0} servers`
-            : `${allServers.count} servers in registry`}
-        </p>
+      {searching ? (
+        searchResults && !searchLoading && (
+          <p className="text-sm text-muted-foreground">
+            {searchResults.count === 1
+              ? "Found 1 server"
+              : `Found ${searchResults.count} servers`}
+          </p>
+        )
+      ) : (
+        allServers && (
+          <p className="text-sm text-muted-foreground">
+            {allServers.count} servers in registry
+          </p>
+        )
       )}
 
       {/* Servers Grid */}
-      {isLoading ? (
+      {isLoading || (searching && searchLoading) ? (
         <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
           {[...Array(6)].map((_, i) => (
             <Card key={i}>
@@ -93,10 +106,12 @@ export function Servers() {
             </Card>
           ))}
         </div>
-      ) : error ? (
+      ) : (searching ? searchError : error) ? (
         <Card>
           <CardContent className="p-6 text-center text-muted-foreground">
-            Failed to load servers
+            {searching
+              ? "The search failed. Check that the daemon can reach the registry, then try again."
+              : "Failed to load servers"}
           </CardContent>
         </Card>
       ) : displayedServers.length === 0 ? (

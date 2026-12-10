@@ -1,3 +1,5 @@
+import type { TestResult, WebhookTestResult } from './status'
+
 // API Types
 export interface Subscription {
   id: string
@@ -34,6 +36,8 @@ export interface ChannelConfig {
   webhook_url?: string
   username?: string
   avatar_url?: string
+  slack_webhook_url?: string
+  slack_channel?: string
   email?: string
   digest?: 'immediate' | 'hourly' | 'daily' | 'weekly'
   url?: string
@@ -109,7 +113,18 @@ export interface Stats {
   total_notifications: number
   last_poll_time: string
   server_count: number
+  poll_interval_seconds: number
 }
+
+// Health is the daemon's GET /health answer. The daemon replies 503 with this
+// same body when it is degraded.
+export interface Health {
+  status: string
+  version: string
+  timestamp: string
+  checks: Record<string, string>
+}
+
 
 export interface ChangesParams {
   since?: string
@@ -192,7 +207,7 @@ export const api = {
       }
     },
 
-    pause: async (id: string): Promise<Subscription> => {
+    pause: async (id: string): Promise<{ status: string }> => {
       const response = await fetch(`${API_BASE}/subscriptions/${id}/pause`, {
         method: 'POST',
         headers: getHeaders(),
@@ -200,7 +215,7 @@ export const api = {
       return handleResponse(response)
     },
 
-    resume: async (id: string): Promise<Subscription> => {
+    resume: async (id: string): Promise<{ status: string }> => {
       const response = await fetch(`${API_BASE}/subscriptions/${id}/resume`, {
         method: 'POST',
         headers: getHeaders(),
@@ -208,7 +223,7 @@ export const api = {
       return handleResponse(response)
     },
 
-    test: async (id: string): Promise<{ status: string }> => {
+    test: async (id: string): Promise<TestResult> => {
       const response = await fetch(`${API_BASE}/subscriptions/${id}/test`, {
         method: 'POST',
         headers: getHeaders(),
@@ -266,6 +281,29 @@ export const api = {
     get: async (): Promise<Stats> => {
       const response = await fetch(`${API_BASE}/stats`, {
         headers: getHeaders(),
+      })
+      return handleResponse(response)
+    },
+  },
+
+  health: {
+    // /health is served at the root, not under /api/v1. A degraded daemon
+    // answers 503 with a normal body, which is a result and not an error.
+    get: async (): Promise<Health> => {
+      const response = await fetch('/health', { headers: { Accept: 'application/json' } })
+      if (response.status !== 200 && response.status !== 503) {
+        throw new Error(`HTTP error ${response.status}`)
+      }
+      return response.json()
+    },
+  },
+
+  webhooks: {
+    test: async (url: string): Promise<WebhookTestResult> => {
+      const response = await fetch(`${API_BASE}/webhooks/test`, {
+        method: 'POST',
+        headers: getHeaders(),
+        body: JSON.stringify({ url }),
       })
       return handleResponse(response)
     },

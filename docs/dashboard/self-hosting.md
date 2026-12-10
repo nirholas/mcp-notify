@@ -18,7 +18,7 @@ npm install
 npm run dev
 ```
 
-The dev server listens on port 3000 and proxies `/api` to `http://localhost:8080` (see `vite.config.ts`). Change the `target` there if your daemon is elsewhere.
+The dev server listens on port 3000 and proxies `/api` and `/health` to `http://localhost:8080` (see `vite.config.ts`). Change the `target` there if your daemon is elsewhere.
 
 ## Production build
 
@@ -26,16 +26,17 @@ The dev server listens on port 3000 and proxies `/api` to `http://localhost:8080
 cd web/dashboard
 npm ci
 npm run build   # type-checks, then writes static files to dist/
+npm test        # unit tests for the status and channel helpers
 ```
 
 Serve `dist/` with any static host, with two requirements:
 
-1. Requests to `/api/` must be proxied to your daemon, because the app calls the relative path `/api/v1`.
+1. Requests to `/api/` must be proxied to your daemon, because the app calls the relative path `/api/v1`. The System Status card also reads the daemon's `/health`, so proxy that exact path too (without it the card reports the daemon as not answering).
 2. Unknown paths must fall back to `index.html`, because the app uses client-side routing.
 
 ## Docker
 
-`web/dashboard/Dockerfile` builds the app and serves it with nginx on port 80. At start-up it substitutes `API_URL` into the nginx config, which proxies `/api/` to that address and falls back to `index.html`.
+`web/dashboard/Dockerfile` builds the app and serves it with nginx on port 80. At start-up it substitutes `API_URL` into the nginx config, which proxies `/api/` and `/health` to that address and falls back to `index.html`.
 
 ```bash
 docker build -t mcp-notify-dashboard ./web/dashboard

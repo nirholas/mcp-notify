@@ -1,4 +1,5 @@
 import { useState } from "react"
+import { channelFields } from "@/lib/channels"
 import { useForm } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { z } from "zod"
@@ -299,25 +300,7 @@ interface ChannelConfigCardProps {
 }
 
 function ChannelConfigCard({ channel, onConfigChange, onRemove }: ChannelConfigCardProps) {
-  const channelConfigs: Record<string, { key: string; label: string; placeholder: string }[]> = {
-    discord: [
-      { key: "webhook_url", label: "Webhook URL", placeholder: "https://discord.com/api/webhooks/..." },
-      { key: "username", label: "Bot Username (optional)", placeholder: "MCP Watch" },
-    ],
-    slack: [
-      { key: "webhook_url", label: "Webhook URL", placeholder: "https://hooks.slack.com/services/..." },
-    ],
-    email: [
-      { key: "email", label: "Email Address", placeholder: "you@example.com" },
-      { key: "digest", label: "Digest Frequency", placeholder: "immediate" },
-    ],
-    webhook: [
-      { key: "url", label: "Webhook URL", placeholder: "https://your-server.com/webhook" },
-      { key: "secret", label: "HMAC Secret (optional)", placeholder: "your-secret-key" },
-    ],
-  }
-
-  const config = channelConfigs[channel.type] || []
+  const config = channelFields[channel.type] || []
 
   return (
     <div className="border rounded-lg p-4 space-y-3">

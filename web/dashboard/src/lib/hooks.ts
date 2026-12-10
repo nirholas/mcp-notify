@@ -16,6 +16,7 @@ export const queryKeys = {
   servers: ['servers'] as const,
   server: (name: string) => ['servers', name] as const,
   stats: ['stats'] as const,
+  health: ['health'] as const,
 }
 
 // Subscriptions hooks
@@ -76,7 +77,7 @@ export function usePauseSubscription() {
   
   return useMutation({
     mutationFn: (id: string) => api.subscriptions.pause(id),
-    onSuccess: (_: Subscription, id: string) => {
+    onSuccess: (_: { status: string }, id: string) => {
       queryClient.invalidateQueries({ queryKey: queryKeys.subscriptions })
       queryClient.invalidateQueries({ queryKey: queryKeys.subscription(id) })
     },
@@ -88,7 +89,7 @@ export function useResumeSubscription() {
   
   return useMutation({
     mutationFn: (id: string) => api.subscriptions.resume(id),
-    onSuccess: (_: Subscription, id: string) => {
+    onSuccess: (_: { status: string }, id: string) => {
       queryClient.invalidateQueries({ queryKey: queryKeys.subscriptions })
       queryClient.invalidateQueries({ queryKey: queryKeys.subscription(id) })
     },
@@ -152,6 +153,16 @@ export function useSearchServers(query: string) {
     queryKey: ['servers', 'search', query],
     queryFn: () => api.servers.search(query),
     enabled: query.length >= 2,
+  })
+}
+
+// Health hook
+export function useHealth() {
+  return useQuery({
+    queryKey: queryKeys.health,
+    queryFn: api.health.get,
+    refetchInterval: 30000,
+    retry: false,
   })
 }
 

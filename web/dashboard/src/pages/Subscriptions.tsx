@@ -32,6 +32,7 @@ import {
 } from "@/components/ui/alert-dialog"
 import { useToast } from "@/components/ui/use-toast"
 import type { Subscription, CreateSubscriptionRequest, UpdateSubscriptionRequest } from "@/lib/api"
+import { summarizeTest } from "@/lib/status"
 import { Plus, Bell, Loader2 } from "lucide-react"
 
 export function Subscriptions() {
@@ -143,15 +144,16 @@ export function Subscriptions() {
 
   const handleTest = async (id: string) => {
     try {
-      await testMutation.mutateAsync(id)
+      const summary = summarizeTest(await testMutation.mutateAsync(id))
       toast({
-        title: "Test notification sent",
-        description: "Check your notification channels.",
+        title: summary.title,
+        description: summary.description,
+        variant: summary.ok ? "default" : "destructive",
       })
     } catch (error) {
       toast({
-        title: "Error",
-        description: "Failed to send test notification",
+        title: "Test notification failed",
+        description: error instanceof Error ? error.message : "The daemon did not answer",
         variant: "destructive",
       })
     }

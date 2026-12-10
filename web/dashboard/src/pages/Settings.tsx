@@ -3,7 +3,6 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Switch } from "@/components/ui/switch"
 import {
   Select,
   SelectContent,
@@ -14,13 +13,14 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { useToast } from "@/components/ui/use-toast"
 import { useTheme } from "@/components/ThemeProvider"
+import { api } from "@/lib/api"
+import { summarizeWebhookTest } from "@/lib/status"
 import {
   Key,
   RefreshCw,
   Copy,
   Eye,
   EyeOff,
-  Bell,
   Palette,
   Webhook,
   Loader2,
@@ -53,34 +53,27 @@ export function Settings() {
   const handleTestWebhook = async () => {
     if (!testWebhookUrl) return
 
+    if (!localStorage.getItem("mcp-watch-api-key")) {
+      toast({
+        title: "API key required",
+        description: "The daemon sends the test request for you and needs an API key. Save one on the API tab first.",
+        variant: "destructive",
+      })
+      return
+    }
+
     setTestingWebhook(true)
     try {
-      const response = await fetch(testWebhookUrl, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          event: "test",
-          message: "Test notification from MCP Notify",
-          timestamp: new Date().toISOString(),
-        }),
+      const summary = summarizeWebhookTest(await api.webhooks.test(testWebhookUrl))
+      toast({
+        title: summary.title,
+        description: summary.description,
+        variant: summary.ok ? "default" : "destructive",
       })
-
-      if (response.ok) {
-        toast({
-          title: "Webhook test successful",
-          description: "Your webhook endpoint responded successfully.",
-        })
-      } else {
-        toast({
-          title: "Webhook test failed",
-          description: `Server responded with ${response.status}`,
-          variant: "destructive",
-        })
-      }
     } catch (error) {
       toast({
         title: "Webhook test failed",
-        description: "Could not reach the webhook URL",
+        description: error instanceof Error ? error.message : "The daemon did not answer",
         variant: "destructive",
       })
     } finally {
@@ -103,10 +96,6 @@ export function Settings() {
           <TabsTrigger value="api" className="gap-2">
             <Key className="h-4 w-4" />
             API
-          </TabsTrigger>
-          <TabsTrigger value="notifications" className="gap-2">
-            <Bell className="h-4 w-4" />
-            Notifications
           </TabsTrigger>
           <TabsTrigger value="appearance" className="gap-2">
             <Palette className="h-4 w-4" />
@@ -167,69 +156,6 @@ export function Settings() {
           </Card>
         </TabsContent>
 
-        {/* Notification Settings */}
-        <TabsContent value="notifications">
-          <div className="space-y-4">
-            <Card>
-              <CardHeader>
-                <CardTitle>Email Notifications</CardTitle>
-                <CardDescription>
-                  Configure email notification preferences
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                <div className="flex items-center justify-between">
-                  <div className="space-y-0.5">
-                    <Label>Email Digest</Label>
-                    <p className="text-sm text-muted-foreground">
-                      Receive a summary of changes
-                    </p>
-                  </div>
-                  <Switch defaultChecked />
-                </div>
-                <div className="flex items-center justify-between">
-                  <div className="space-y-0.5">
-                    <Label>Digest Frequency</Label>
-                    <p className="text-sm text-muted-foreground">
-                      How often to send digests
-                    </p>
-                  </div>
-                  <Select defaultValue="daily">
-                    <SelectTrigger className="w-32">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="hourly">Hourly</SelectItem>
-                      <SelectItem value="daily">Daily</SelectItem>
-                      <SelectItem value="weekly">Weekly</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-              </CardContent>
-            </Card>
-
-            <Card>
-              <CardHeader>
-                <CardTitle>Browser Notifications</CardTitle>
-                <CardDescription>
-                  Get notified in your browser
-                </CardDescription>
-              </CardHeader>
-              <CardContent>
-                <div className="flex items-center justify-between">
-                  <div className="space-y-0.5">
-                    <Label>Push Notifications</Label>
-                    <p className="text-sm text-muted-foreground">
-                      Receive push notifications in your browser
-                    </p>
-                  </div>
-                  <Switch />
-                </div>
-              </CardContent>
-            </Card>
-          </div>
-        </TabsContent>
-
         {/* Appearance Settings */}
         <TabsContent value="appearance">
           <Card>
@@ -268,7 +194,7 @@ export function Settings() {
             <CardHeader>
               <CardTitle>Webhook Testing</CardTitle>
               <CardDescription>
-                Test your webhook endpoints before using them in subscriptions
+                The daemon sends the test request from the server, the same way it will deliver notifications. This needs the API key saved on the API tab.
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
@@ -299,12 +225,12 @@ export function Settings() {
                 )}
               </Button>
               <div className="bg-muted p-4 rounded-lg">
-                <p className="text-sm font-medium mb-2">Test Payload:</p>
+                <p className="text-sm font-medium mb-2">Test payload sent by the daemon:</p>
                 <pre className="text-xs font-mono">
 {`{
-  "event": "test",
-  "message": "Test notification from MCP Notify",
-  "timestamp": "${new Date().toISOString()}"
+  "type": "test",
+  "message": "This is a test webhook from MCP Notify",
+  "timestamp": "<time of the request>"
 }`}
                 </pre>
               </div>
