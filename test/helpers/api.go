@@ -116,6 +116,7 @@ func StartAPIWith(t *testing.T, opts APIOptions) *APIEnv {
 		Cache:               cache,
 		SubscriptionMgr:     mgr,
 		ChannelTester:       dispatcher,
+		ChannelChecker:      dispatcher,
 		AllowPrivateTargets: allowPrivateTargets,
 		Version:             "test",
 	})

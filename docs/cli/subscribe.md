@@ -29,6 +29,8 @@ This is a single command with flags. It does not take a channel type as an argum
 | `--namespace <pattern>` | One namespace pattern to match |
 | `--save` | Save the name and ID in the local config so you can refer to the subscription by name |
 
+If the server has not enabled a channel type, the command exits with the daemon's reason, for example `API error: 400 Bad Request - Channel type not enabled: email notifications are disabled on this server: set notifications.email.enabled ...`. Ask the operator to turn it on, or pick another channel.
+
 You can combine channel flags to create several channels on one subscription. The CLI cannot set a webhook secret, custom headers or an email digest mode. Use the [REST API](../api/subscriptions.md) for those.
 
 ## Output

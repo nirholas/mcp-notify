@@ -154,6 +154,7 @@ func run(ctx context.Context, cfg *config.Config) error {
 		OpenAPISpec:     apispec.OpenAPISpec,
 		PollInterval:    cfg.Registry.PollInterval,
 		ChannelTester:   dispatcher,
+		ChannelChecker:  dispatcher,
 
 		AllowPrivateTargets: cfg.Notifications.AllowPrivateTargets,
 		Feed: handlers.FeedConfig{

@@ -124,6 +124,29 @@ POST /api/v1/subscriptions
 | `telegram` | `telegram_chat_id`, `telegram_bot_token` |
 | `teams` | `teams_webhook_url` |
 
+### Channel types the server has not enabled
+
+Some channel types are switched off until the operator turns them on. If the request names one, nothing is created and the response is `400` with the type and the setting in `details.info`:
+
+```json
+{
+  "error": "Channel type not enabled",
+  "details": {
+    "info": "email notifications are disabled on this server: set notifications.email.enabled (environment variable MCP_WATCH_NOTIFICATIONS_EMAIL_ENABLED) to true and configure notifications.email.smtp"
+  }
+}
+```
+
+| Type | Setting that turns it on | On by default |
+|------|--------------------------|---------------|
+| `email` | `notifications.email.enabled`, plus `notifications.email.smtp` | No |
+| `discord` | `notifications.discord.enabled` | Yes |
+| `slack` | `notifications.slack.enabled` | Yes |
+| `webhook` | `notifications.webhook.enabled` | Yes |
+| `telegram`, `teams` | none, always available | Yes |
+
+The same check runs on update when the request sends `channels`. See the [configuration reference](../deployment/configuration.md).
+
 ### Response
 
 Status `201 Created` with the full subscription and the API key:
@@ -275,6 +298,8 @@ The status is `200` even when a channel fails. Check `success` and each entry of
   ]
 }
 ```
+
+A channel whose type the server has switched off (for example a subscription created while email was on, before the operator turned it off) has `"disabled": true` and an error naming the setting that enables it, such as `email notifications are disabled on this server: set notifications.email.enabled ...`. The delivery log for that subscription (`GET /subscriptions/{id}/notifications`) records the same text as a `failed` notification, and the daemon does not retry it.
 
 `503` means the daemon process has no notification dispatcher (the API is running without one). A subscription with no channels returns `success: true` with an empty `results` array.
 

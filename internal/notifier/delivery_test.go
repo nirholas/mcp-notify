@@ -176,15 +176,21 @@ func TestAnUnreachableTargetFailsOnceAndIsNotRetried(t *testing.T) {
 	assert.Zero(t, atomic.LoadInt32(hits))
 }
 
-func TestDispatchToAChannelTypeWithNoSenderSaysSo(t *testing.T) {
+func TestDispatchToADisabledChannelTypeIsLoggedAsDisabledOnThisServer(t *testing.T) {
 	e := newDeliveryEnv(t, "http://unused.invalid")
 	d, err := notifier.NewDispatcher(config.NotificationsConfig{}, e.env.DB)
 	require.NoError(t, err)
 
 	err = d.Dispatch(context.Background(), e.channel, &e.change)
 
+	require.ErrorIs(t, err, notifier.ErrChannelDisabled)
 	require.ErrorIs(t, err, notifier.ErrNoSender)
-	assert.Empty(t, e.notifications(t), "nothing was attempted, so there is no delivery record")
+	list := e.notifications(t)
+	require.Len(t, list, 1, "the delivery log shows why nothing was sent")
+	assert.Equal(t, "failed", list[0].Status)
+	assert.Nil(t, list[0].NextRetry, "no retry can make a disabled channel deliver")
+	assert.Contains(t, list[0].Error, "disabled on this server")
+	assert.Contains(t, list[0].Error, "notifications.webhook.enabled")
 }
 
 func TestARetryForAChannelTheOwnerDisabledIsMarkedFailedNotSent(t *testing.T) {

@@ -72,3 +72,39 @@ func TestListChangesSendsTheServerAndTypeFilters(t *testing.T) {
 	assert.Equal(t, []string{"new"}, query["type"])
 	assert.Equal(t, []string{"5"}, query["limit"])
 }
+
+const disabledChannelBody = `{"error":"Channel type not enabled","details":{"info":"email notifications are disabled on this server: set notifications.email.enabled (environment variable MCP_WATCH_NOTIFICATIONS_EMAIL_ENABLED) to true and configure notifications.email.smtp"}}`
+
+// The daemon puts the actionable part of a rejection in details.info, so the
+// client error must carry it.
+func TestAnAPIErrorCarriesTheDaemonsExplanation(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(disabledChannelBody))
+	}))
+	defer srv.Close()
+
+	_, err := New(srv.URL).CreateSubscription(context.Background(), &CreateSubscriptionRequest{Name: "x"})
+
+	var apiErr *Error
+	require.ErrorAs(t, err, &apiErr)
+	assert.Equal(t, http.StatusBadRequest, apiErr.StatusCode)
+	assert.Contains(t, apiErr.Message, "Channel type not enabled")
+	assert.Contains(t, apiErr.Message, "notifications.email.enabled")
+}
+
+func TestTestSubscriptionNamesAChannelThatIsDisabledOnTheServer(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"success":false,"results":[{"channel_id":"c1","type":"email","success":false,"disabled":true,` +
+			`"error":"email notifications are disabled on this server: set notifications.email.enabled"}]}`))
+	}))
+	defer srv.Close()
+
+	err := New(srv.URL).TestSubscription(context.Background(), "abc")
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "email")
+	assert.Contains(t, err.Error(), "disabled on this server")
+}

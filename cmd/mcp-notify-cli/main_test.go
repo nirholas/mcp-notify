@@ -115,3 +115,23 @@ func TestChangesRequestEscapesFilters(t *testing.T) {
 	assert.Equal(t, "a b,c&d", got.Get("keywords"))
 	assert.Equal(t, "7", got.Get("limit"))
 }
+
+func TestAPIErrorShowsTheMessageAndTheDaemonsExplanation(t *testing.T) {
+	body := []byte(`{"error":"Channel type not enabled","details":{"info":"email notifications are disabled on this server: set notifications.email.enabled (environment variable MCP_WATCH_NOTIFICATIONS_EMAIL_ENABLED) to true"}}`)
+
+	err := apiError("400 Bad Request", body)
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "400 Bad Request")
+	assert.Contains(t, err.Error(), "Channel type not enabled")
+	assert.Contains(t, err.Error(), "notifications.email.enabled")
+	assert.NotContains(t, err.Error(), `{"error"`, "the JSON envelope is not shown to the user")
+}
+
+func TestAPIErrorKeepsABodyThatIsNotTheDaemonsEnvelope(t *testing.T) {
+	err := apiError("502 Bad Gateway", []byte("upstream unavailable"))
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "502 Bad Gateway")
+	assert.Contains(t, err.Error(), "upstream unavailable")
+}

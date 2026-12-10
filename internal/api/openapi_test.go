@@ -170,3 +170,25 @@ func TestOpenAPIRefsResolve(t *testing.T) {
 		assert.Contains(t, defined, m[2], "unresolved $ref %s/%s", m[1], m[2])
 	}
 }
+
+// A channel type the server has not enabled is refused with 400 and shows up
+// as disabled in test results. The contract has to say so.
+func TestOpenAPIDocumentsDisabledChannelTypes(t *testing.T) {
+	doc, _ := loadSpec(t)
+
+	for _, route := range []string{"/subscriptions", "/subscriptions/{id}"} {
+		method := map[string]string{"/subscriptions": "post", "/subscriptions/{id}": "put"}[route]
+		op, ok := doc.Paths[route][method].(map[string]any)
+		require.True(t, ok, "%s %s", method, route)
+		text, _ := op["description"].(string)
+		description := strings.Join(strings.Fields(text), " ")
+		assert.Contains(t, description, "notifications.email.enabled", "%s %s names the setting that turns email on", method, route)
+		assert.Contains(t, description, "disabled on this server", "%s %s", method, route)
+	}
+
+	schema, ok := doc.Components.Schemas["TestSubscriptionResponse"].(map[string]any)
+	require.True(t, ok)
+	results := schema["properties"].(map[string]any)["results"].(map[string]any)
+	properties := results["items"].(map[string]any)["properties"].(map[string]any)
+	assert.Contains(t, properties, "disabled")
+}

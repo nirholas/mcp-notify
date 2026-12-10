@@ -351,7 +351,7 @@ func (d *Dispatcher) TestChannel(ctx context.Context, channel *types.Channel) er
 	sender, ok := d.senders[channel.Type]
 	d.mu.RUnlock()
 	if !ok {
-		return fmt.Errorf("%w: %s", ErrNoSender, channel.Type)
+		return d.CheckChannel(channel.Type)
 	}
 
 	testChange := &types.Change{
@@ -397,10 +397,10 @@ func (d *Dispatcher) backoff(attempts int) time.Duration {
 
 func (d *Dispatcher) senderFor(channelType types.ChannelType) (Sender, error) {
 	d.mu.RLock()
-	defer d.mu.RUnlock()
 	sender, ok := d.senders[channelType]
+	d.mu.RUnlock()
 	if !ok {
-		return nil, fmt.Errorf("%w: %s", ErrNoSender, channelType)
+		return nil, d.CheckChannel(channelType)
 	}
 	return sender, nil
 }
@@ -418,11 +418,6 @@ func (d *Dispatcher) Dispatch(ctx context.Context, channel *types.Channel, chang
 	)
 	defer span.End()
 
-	sender, err := d.senderFor(channel.Type)
-	if err != nil {
-		return err
-	}
-
 	notification := &types.Notification{
 		ID:             uuid.New(),
 		SubscriptionID: channel.SubscriptionID,
@@ -430,6 +425,17 @@ func (d *Dispatcher) Dispatch(ctx context.Context, channel *types.Channel, chang
 		ChangeID:       change.ID,
 		Status:         statusPending,
 		CreatedAt:      time.Now().UTC(),
+	}
+
+	sender, err := d.senderFor(channel.Type)
+	if err != nil {
+		// Nothing can deliver this, now or on a retry. The delivery log says
+		// why, so the subscriber is not left guessing why nothing arrived.
+		notification.Status = statusFailed
+		notification.Error = err.Error()
+		d.persist(ctx, notification, true)
+		span.RecordError(err)
+		return err
 	}
 	err = d.attempt(ctx, sender, channel, change, notification, true)
 	if err != nil {
@@ -630,7 +636,7 @@ func (d *Dispatcher) RunRetryLoop(ctx context.Context, interval time.Duration) e
 // channel's circuit breaker and delivery counters with immediate sends.
 func (d *Dispatcher) SendDigest(ctx context.Context, channel *types.Channel, changes []types.Change, frequency types.DigestFrequency) error {
 	if d.emailSender == nil {
-		return fmt.Errorf("%w: %s", ErrNoSender, types.ChannelEmail)
+		return d.CheckChannel(types.ChannelEmail)
 	}
 
 	cb := d.getCircuitBreaker(channel.ID.String())

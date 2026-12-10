@@ -51,6 +51,12 @@ paths:
         SHA-256 hash is stored. Webhook, Slack, Discord and Teams URLs must be
         http or https and must not point at a loopback, private or link-local
         address or an internal host name, otherwise the request gets `400`.
+        A channel type the operator has not switched on is also refused with
+        `400`, and `details.info` names the type and the setting that enables
+        it, for example "email notifications are disabled on this server: set
+        notifications.email.enabled ...". Email is off by default; Discord,
+        Slack and webhook have their own `notifications.<type>.enabled`
+        settings, and Telegram and Teams have none.
         Responses show channel URLs shortened and secrets masked.
       operationId: createSubscription
       tags: [subscriptions]
@@ -152,8 +158,12 @@ paths:
       summary: Update subscription
       description: |
         Fields that are omitted are left unchanged. A non-empty `channels`
-        array replaces all existing channels. Channel URLs are checked the same
-        way as on create.
+        array replaces all existing channels. Channel URLs and channel types
+        are checked the same way as on create: a type that is disabled on this
+        server (for example email without `notifications.email.enabled`) gets
+        `400` naming the setting. A subscription that already has such a
+        channel can still be updated as long as the request does not send
+        `channels`.
       operationId: updateSubscription
       tags: [subscriptions]
       security:
@@ -269,7 +279,9 @@ paths:
         Sends a real test message through every channel of the subscription,
         using the same sender code as live delivery, and reports each channel's
         outcome. Each channel gets at most 15 seconds. The response is `200`
-        even when a channel fails: check `success` and `results[].error`. The
+        even when a channel fails: check `success` and `results[].error`.
+        A channel whose type is switched off on this server has `disabled:
+        true` and an error naming the setting that enables it. The
         test is not stored as a notification and does not change channel
         delivery counters.
       operationId: testSubscription
@@ -1021,6 +1033,13 @@ components:
                 type: string
               success:
                 type: boolean
+              disabled:
+                type: boolean
+                description: |
+                  True when the channel type is switched off on this server
+                  (for example email without `notifications.email.enabled`),
+                  as opposed to the channel's own target failing. Omitted
+                  otherwise.
               error:
                 type: string
                 description: Present when success is false

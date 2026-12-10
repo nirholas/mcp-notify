@@ -474,10 +474,15 @@ func (c *Client) do(req *http.Request, result interface{}) error {
 	if resp.StatusCode >= 400 {
 		body, _ := io.ReadAll(resp.Body)
 		var errResp struct {
-			Error string `json:"error"`
+			Error   string            `json:"error"`
+			Details map[string]string `json:"details"`
 		}
 		if json.Unmarshal(body, &errResp) == nil && errResp.Error != "" {
-			return &Error{StatusCode: resp.StatusCode, Message: errResp.Error}
+			message := errResp.Error
+			if info := errResp.Details["info"]; info != "" {
+				message += ": " + info
+			}
+			return &Error{StatusCode: resp.StatusCode, Message: message}
 		}
 		return &Error{StatusCode: resp.StatusCode, Message: string(body)}
 	}

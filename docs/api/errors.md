@@ -28,7 +28,7 @@ Failures on `/subscriptions/{id}` routes return a short JSON string, for example
 
 | Status | When |
 |--------|------|
-| 400 | Malformed JSON, failed validation, bad `since` timestamp or UUID |
+| 400 | Malformed JSON, failed validation, bad `since` timestamp or UUID, a channel URL that points at the server's own network, or a channel type this server has not enabled (the message names the setting) |
 | 401 | Missing or wrong subscription API key |
 | 404 | Subscription, change or server not found |
 | 429 | More than 100 requests per minute from one IP |

@@ -41,6 +41,10 @@ type Config struct {
 	// endpoint answers 503.
 	ChannelTester handlers.ChannelTester
 
+	// ChannelChecker makes create and update refuse channel types the server
+	// cannot deliver. Without it every type the schema allows is accepted.
+	ChannelChecker handlers.ChannelChecker
+
 	// Feed carries the notifications.rss settings.
 	Feed handlers.FeedConfig
 
@@ -70,6 +74,7 @@ func NewServer(cfg Config) *Server {
 			OpenAPISpec:     cfg.OpenAPISpec,
 			PollInterval:    cfg.PollInterval,
 			ChannelTester:   cfg.ChannelTester,
+			ChannelChecker:  cfg.ChannelChecker,
 			Feed:            cfg.Feed,
 
 			AllowPrivateTargets: cfg.AllowPrivateTargets,

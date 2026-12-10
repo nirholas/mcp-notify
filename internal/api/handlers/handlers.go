@@ -22,6 +22,7 @@ import (
 	apimiddleware "github.com/nirholas/mcp-notify/internal/api/middleware"
 	"github.com/nirholas/mcp-notify/internal/db"
 	"github.com/nirholas/mcp-notify/internal/netguard"
+	"github.com/nirholas/mcp-notify/internal/notifier"
 	"github.com/nirholas/mcp-notify/internal/registry"
 	"github.com/nirholas/mcp-notify/internal/subscription"
 	"github.com/nirholas/mcp-notify/pkg/types"
@@ -31,6 +32,13 @@ import (
 // sender and returns the sender's outcome.
 type ChannelTester interface {
 	TestChannel(ctx context.Context, channel *types.Channel) error
+}
+
+// ChannelChecker reports whether the server can deliver to a channel type. The
+// error names the type and the setting that turns it on, and is shown to the
+// subscriber as is.
+type ChannelChecker interface {
+	CheckChannel(channelType types.ChannelType) error
 }
 
 // maxChangesLimit is the largest page GET /changes will return.
@@ -59,6 +67,7 @@ type FeedConfig struct {
 // Config holds handler dependencies.
 type Config struct {
 	ChannelTester   ChannelTester
+	ChannelChecker  ChannelChecker
 	Feed            FeedConfig
 	Database        db.Database
 	Cache           db.Cache
@@ -81,6 +90,7 @@ type Handlers struct {
 	subscriptionMgr *subscription.Manager
 	registryClient  *registry.Client
 	channelTester   ChannelTester
+	channelChecker  ChannelChecker
 	feed            FeedConfig
 	validate        *validator.Validate
 	version         string
@@ -103,6 +113,7 @@ func New(cfg Config) *Handlers {
 		subscriptionMgr: cfg.SubscriptionMgr,
 		registryClient:  cfg.RegistryClient,
 		channelTester:   cfg.ChannelTester,
+		channelChecker:  cfg.ChannelChecker,
 		feed:            cfg.Feed,
 		validate:        validator.New(),
 		version:         version,
@@ -135,6 +146,21 @@ func (h *Handlers) checkChannelTargets(channels []types.ChannelRequest) error {
 			if err := netguard.ValidateURL(raw); err != nil {
 				return fmt.Errorf("%s: %w", field, err)
 			}
+		}
+	}
+	return nil
+}
+
+// checkChannelTypes rejects channel types the server cannot deliver, so a
+// subscriber learns at subscribe time which setting is off instead of finding
+// out from a failed delivery.
+func (h *Handlers) checkChannelTypes(channels []types.ChannelRequest) error {
+	if h.channelChecker == nil {
+		return nil
+	}
+	for _, ch := range channels {
+		if err := h.channelChecker.CheckChannel(ch.Type); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -203,6 +229,11 @@ func (h *Handlers) CreateSubscription(w http.ResponseWriter, r *http.Request) {
 
 	if err := h.validate.Struct(req); err != nil {
 		writeError(w, http.StatusBadRequest, "Validation failed", err.Error())
+		return
+	}
+
+	if err := h.checkChannelTypes(req.Channels); err != nil {
+		writeError(w, http.StatusBadRequest, "Channel type not enabled", err.Error())
 		return
 	}
 
@@ -287,6 +318,11 @@ func (h *Handlers) UpdateSubscription(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if err := h.checkChannelTypes(req.Channels); err != nil {
+		writeError(w, http.StatusBadRequest, "Channel type not enabled", err.Error())
+		return
+	}
+
 	if err := h.checkChannelTargets(req.Channels); err != nil {
 		writeError(w, http.StatusBadRequest, "Channel target not allowed", err.Error())
 		return
@@ -355,7 +391,10 @@ type channelTestResult struct {
 	ChannelID uuid.UUID         `json:"channel_id"`
 	Type      types.ChannelType `json:"type"`
 	Success   bool              `json:"success"`
-	Error     string            `json:"error,omitempty"`
+	// Disabled is true when the server has this channel type switched off,
+	// as opposed to the channel's own target failing.
+	Disabled bool   `json:"disabled,omitempty"`
+	Error    string `json:"error,omitempty"`
 }
 
 // channelTestTimeout bounds how long one channel may take to accept a test
@@ -386,6 +425,7 @@ func (h *Handlers) TestSubscription(w http.ResponseWriter, r *http.Request) {
 		cancel()
 		if err != nil {
 			result.Success = false
+			result.Disabled = errors.Is(err, notifier.ErrChannelDisabled)
 			result.Error = err.Error()
 			allOK = false
 		}

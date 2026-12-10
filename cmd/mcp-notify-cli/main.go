@@ -306,7 +306,7 @@ func fetchChangesFromAPI(since time.Time, namespace string, keywords []string, l
 
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(resp.Body)
-		return nil, fmt.Errorf("API error: %s - %s", resp.Status, string(body))
+		return nil, apiError(resp.Status, body)
 	}
 
 	var result types.ChangesResponse
@@ -745,7 +745,7 @@ func createSubscriptionViaAPI(req types.CreateSubscriptionRequest) (*types.Subsc
 
 	if resp.StatusCode != http.StatusCreated {
 		respBody, _ := io.ReadAll(resp.Body)
-		return nil, "", fmt.Errorf("API error: %s - %s", resp.Status, string(respBody))
+		return nil, "", apiError(resp.Status, respBody)
 	}
 
 	var result types.SubscriptionResponse
@@ -811,7 +811,7 @@ func fetchSubscriptionsFromAPI() ([]types.Subscription, error) {
 
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(resp.Body)
-		return nil, fmt.Errorf("API error: %s - %s", resp.Status, string(body))
+		return nil, apiError(resp.Status, body)
 	}
 
 	var result struct {
@@ -871,7 +871,7 @@ func fetchSubscriptionFromAPI(id string) (*types.Subscription, error) {
 
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(resp.Body)
-		return nil, fmt.Errorf("API error: %s - %s", resp.Status, string(body))
+		return nil, apiError(resp.Status, body)
 	}
 
 	var sub types.Subscription
@@ -942,7 +942,7 @@ func postSubscriptionAction(id, action string) error {
 
 	if resp.StatusCode != http.StatusOK {
 		respBody, _ := io.ReadAll(resp.Body)
-		return fmt.Errorf("API error: %s - %s", resp.Status, string(respBody))
+		return apiError(resp.Status, respBody)
 	}
 	return nil
 }
@@ -1017,7 +1017,7 @@ func deleteSubscriptionViaAPI(id string) error {
 
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusNoContent {
 		body, _ := io.ReadAll(resp.Body)
-		return fmt.Errorf("API error: %s - %s", resp.Status, string(body))
+		return apiError(resp.Status, body)
 	}
 
 	return nil
@@ -1082,7 +1082,7 @@ func fetchSubscriptionLogs(id string) ([]types.Notification, error) {
 
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(resp.Body)
-		return nil, fmt.Errorf("API error: %s - %s", resp.Status, string(body))
+		return nil, apiError(resp.Status, body)
 	}
 
 	var notifications []types.Notification
@@ -1241,7 +1241,7 @@ func fetchServerHistory(serverName string) ([]types.Change, error) {
 
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(resp.Body)
-		return nil, fmt.Errorf("API error: %s - %s", resp.Status, string(body))
+		return nil, apiError(resp.Status, body)
 	}
 
 	var result types.ChangesResponse
@@ -1531,4 +1531,23 @@ PowerShell:
 			return fmt.Errorf("unsupported shell: %s", args[0])
 		}
 	},
+}
+
+// apiError turns an error response from the daemon into a message a person can
+// act on: the status, the daemon's error and its explanation (for example the
+// setting that turns a channel type on). A body that is not the daemon's JSON
+// envelope is shown as it is.
+func apiError(status string, body []byte) error {
+	var envelope struct {
+		Error   string            `json:"error"`
+		Details map[string]string `json:"details"`
+	}
+	if json.Unmarshal(body, &envelope) == nil && envelope.Error != "" {
+		message := envelope.Error
+		if info := envelope.Details["info"]; info != "" {
+			message += ": " + info
+		}
+		return fmt.Errorf("API error: %s - %s", status, message)
+	}
+	return fmt.Errorf("API error: %s - %s", status, string(body))
 }

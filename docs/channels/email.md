@@ -62,7 +62,9 @@ The windows are fixed. The hourly digest covers the last hour, the daily digest 
 
 ## Server Configuration
 
-Email is off by default. Turn it on and give the server an SMTP host and a sender:
+Email is off by default, and while it is off the API refuses to create or update a subscription with an email channel (`400`, naming `notifications.email.enabled`). A subscription that already has an email channel keeps it, but its test result says the channel is disabled on this server and its delivery log records each skipped notification as `failed`. Turning email on again makes those channels deliver.
+
+Turn it on and give the server an SMTP host and a sender:
 
 ```yaml
 # config.yaml
