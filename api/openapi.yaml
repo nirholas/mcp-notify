@@ -2,10 +2,19 @@ openapi: 3.0.3
 info:
   title: MCP Notify API
   description: |
-    Real-time monitoring and notifications for the MCP Registry ecosystem.
-    
-    MCP Notify monitors the official MCP Registry for changes and delivers 
-    notifications through multiple channels including Discord, Slack, Email, and Webhooks.
+    Monitoring and notifications for the MCP Registry.
+
+    The daemon polls the registry, stores each detected change, and delivers
+    notifications through Discord, Slack, email, generic webhooks, Telegram and
+    Microsoft Teams. This document describes the HTTP API the daemon serves.
+
+    There are no user accounts. Creating a subscription returns an API key
+    (`mcpw_` followed by 64 hex characters) exactly once. A key grants access to
+    its own subscription and to nothing else. Send it as `X-API-Key`, as
+    `Authorization: Bearer <key>`, or as the `api_key` query parameter.
+
+    Every route is rate limited to 100 requests per minute per client IP and
+    answers `429` beyond that.
   version: 1.0.0
   contact:
     name: MCP Notify
@@ -16,25 +25,30 @@ info:
 
 servers:
   - url: http://localhost:8080/api/v1
-    description: Local development
+    description: Local daemon (default port 8080)
 
 tags:
   - name: subscriptions
-    description: Manage notification subscriptions
+    description: Create and manage notification subscriptions
   - name: changes
-    description: View registry changes
+    description: Changes the daemon detected in the registry
   - name: servers
-    description: Query MCP servers
+    description: Servers read from the registry
   - name: feeds
-    description: RSS and Atom feeds
+    description: RSS, Atom and JSON feeds of recent changes
+  - name: webhooks
+    description: Webhook helpers
   - name: health
-    description: Health and metrics
+    description: Health, readiness and statistics
 
 paths:
   /subscriptions:
     post:
       summary: Create subscription
-      description: Create a new subscription to receive notifications about registry changes
+      description: |
+        Create a subscription. No authentication is required. The response
+        carries the subscription's API key. It is shown once and only its
+        SHA-256 hash is stored.
       operationId: createSubscription
       tags: [subscriptions]
       requestBody:
@@ -45,29 +59,44 @@ paths:
               $ref: '#/components/schemas/CreateSubscriptionRequest'
       responses:
         '201':
-          description: Subscription created successfully
+          description: Subscription created
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/SubscriptionResponse'
         '400':
           $ref: '#/components/responses/BadRequest'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/InternalError'
-    
+
     get:
-      summary: List subscriptions
-      description: List all subscriptions (requires authentication)
+      summary: List the caller's subscription
+      description: |
+        Requires an API key. Subscriptions are owned by their key, so this
+        returns only the subscription the key belongs to (`total` is always 1,
+        and `subscriptions` is empty when `offset` is above 0). A request
+        without a key gets `401`. It never lists other subscriptions.
       operationId: listSubscriptions
       tags: [subscriptions]
       security:
-        - ApiKeyAuth: []
+        - ApiKeyHeader: []
+        - BearerAuth: []
+        - ApiKeyQuery: []
       parameters:
-        - $ref: '#/components/parameters/limit'
+        - name: limit
+          in: query
+          description: Echoed in the response. Values outside 1 to 100 become 20.
+          schema:
+            type: integer
+            default: 20
+            minimum: 1
+            maximum: 100
         - $ref: '#/components/parameters/offset'
       responses:
         '200':
-          description: List of subscriptions
+          description: The caller's subscription
           content:
             application/json:
               schema:
@@ -79,19 +108,29 @@ paths:
                       $ref: '#/components/schemas/Subscription'
                   total:
                     type: integer
+                  limit:
+                    type: integer
+                  offset:
+                    type: integer
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
 
   /subscriptions/{id}:
     parameters:
       - $ref: '#/components/parameters/subscriptionId'
-    
+
     get:
       summary: Get subscription
       operationId: getSubscription
       tags: [subscriptions]
       security:
-        - ApiKeyAuth: []
+        - ApiKeyHeader: []
+        - BearerAuth: []
+        - ApiKeyQuery: []
       responses:
         '200':
           description: Subscription details
@@ -99,15 +138,26 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Subscription'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
-    
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
     put:
       summary: Update subscription
+      description: |
+        Fields that are omitted are left unchanged. A non-empty `channels`
+        array replaces all existing channels.
       operationId: updateSubscription
       tags: [subscriptions]
       security:
-        - ApiKeyAuth: []
+        - ApiKeyHeader: []
+        - BearerAuth: []
+        - ApiKeyQuery: []
       requestBody:
         required: true
         content:
@@ -121,113 +171,234 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Subscription'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
-    
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
     delete:
       summary: Delete subscription
       operationId: deleteSubscription
       tags: [subscriptions]
       security:
-        - ApiKeyAuth: []
+        - ApiKeyHeader: []
+        - BearerAuth: []
+        - ApiKeyQuery: []
       responses:
         '204':
           description: Subscription deleted
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
 
   /subscriptions/{id}/pause:
+    parameters:
+      - $ref: '#/components/parameters/subscriptionId'
     post:
       summary: Pause subscription
       operationId: pauseSubscription
       tags: [subscriptions]
       security:
-        - ApiKeyAuth: []
-      parameters:
-        - $ref: '#/components/parameters/subscriptionId'
+        - ApiKeyHeader: []
+        - BearerAuth: []
+        - ApiKeyQuery: []
       responses:
         '200':
           description: Subscription paused
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Subscription'
+                $ref: '#/components/schemas/StatusResponse'
+              example:
+                status: paused
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
 
   /subscriptions/{id}/resume:
+    parameters:
+      - $ref: '#/components/parameters/subscriptionId'
     post:
       summary: Resume subscription
       operationId: resumeSubscription
       tags: [subscriptions]
       security:
-        - ApiKeyAuth: []
-      parameters:
-        - $ref: '#/components/parameters/subscriptionId'
+        - ApiKeyHeader: []
+        - BearerAuth: []
+        - ApiKeyQuery: []
       responses:
         '200':
           description: Subscription resumed
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Subscription'
+                $ref: '#/components/schemas/StatusResponse'
+              example:
+                status: active
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
 
   /subscriptions/{id}/test:
+    parameters:
+      - $ref: '#/components/parameters/subscriptionId'
     post:
-      summary: Test subscription
-      description: Send a test notification to verify channel configuration
+      summary: Send a test notification
+      description: |
+        Sends a real test message through every channel of the subscription,
+        using the same sender code as live delivery, and reports each channel's
+        outcome. Each channel gets at most 15 seconds. The response is `200`
+        even when a channel fails: check `success` and `results[].error`. The
+        test is not stored as a notification and does not change channel
+        delivery counters.
       operationId: testSubscription
       tags: [subscriptions]
       security:
-        - ApiKeyAuth: []
-      parameters:
-        - $ref: '#/components/parameters/subscriptionId'
+        - ApiKeyHeader: []
+        - BearerAuth: []
+        - ApiKeyQuery: []
       responses:
         '200':
-          description: Test notification sent
+          description: Per-channel results
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  status:
-                    type: string
-                    example: "test notification sent"
+                $ref: '#/components/schemas/TestSubscriptionResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          description: The notification dispatcher is not available in this process
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /subscriptions/{id}/notifications:
+    parameters:
+      - $ref: '#/components/parameters/subscriptionId'
+    get:
+      summary: List delivery attempts
+      description: Recent notifications for the subscription, newest first, with their delivery status and error.
+      operationId: listSubscriptionNotifications
+      tags: [subscriptions]
+      security:
+        - ApiKeyHeader: []
+        - BearerAuth: []
+        - ApiKeyQuery: []
+      parameters:
+        - name: limit
+          in: query
+          description: Values outside 1 to 100 become 50.
+          schema:
+            type: integer
+            default: 50
+            minimum: 1
+            maximum: 100
+      responses:
+        '200':
+          description: Notifications
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Notification'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
 
   /changes:
     get:
       summary: List changes
-      description: Get recent changes from the MCP Registry
+      description: |
+        Changes the daemon has detected, newest first. No authentication.
+        Without `since` the window is the last 24 hours. With `server`, only
+        that server's changes are returned. With `type`, only that kind.
       operationId: listChanges
       tags: [changes]
       parameters:
         - name: since
           in: query
-          description: Return changes since this timestamp
+          description: RFC 3339 timestamp. Defaults to 24 hours ago.
           schema:
             type: string
             format: date-time
         - name: server
           in: query
-          description: Filter by server name
+          description: Exact server name
           schema:
             type: string
         - name: type
           in: query
-          description: Filter by change type
+          description: Change type. Any other value returns `400`.
           schema:
             type: string
             enum: [new, updated, removed]
-        - $ref: '#/components/parameters/limit'
+        - name: limit
+          in: query
+          description: Values outside 1 to 500 become 100.
+          schema:
+            type: integer
+            default: 100
+            minimum: 1
+            maximum: 500
       responses:
         '200':
-          description: List of changes
+          description: Changes
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ChangesResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
 
   /changes/{id}:
     get:
-      summary: Get change details
+      summary: Get change
       operationId: getChange
       tags: [changes]
       parameters:
@@ -244,18 +415,24 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Change'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '404':
           $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
 
   /servers:
     get:
       summary: List servers
-      description: List all servers from the MCP Registry
+      description: Lists servers read live from the registry. It takes no query parameters.
       operationId: listServers
       tags: [servers]
       responses:
         '200':
-          description: List of servers
+          description: Servers
           content:
             application/json:
               schema:
@@ -267,18 +444,18 @@ paths:
                       $ref: '#/components/schemas/Server'
                   count:
                     type: integer
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
 
   /servers/{name}:
     get:
-      summary: Get server details
+      summary: Get server
       operationId: getServer
       tags: [servers]
       parameters:
-        - name: name
-          in: path
-          required: true
-          schema:
-            type: string
+        - $ref: '#/components/parameters/serverName'
       responses:
         '200':
           description: Server details
@@ -288,36 +465,68 @@ paths:
                 $ref: '#/components/schemas/Server'
         '404':
           $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /servers/{name}/changes:
+    get:
+      summary: List a server's changes
+      operationId: listServerChanges
+      tags: [servers]
+      parameters:
+        - $ref: '#/components/parameters/serverName'
+        - name: limit
+          in: query
+          description: Values outside 1 to 100 become 50.
+          schema:
+            type: integer
+            default: 50
+            minimum: 1
+            maximum: 100
+      responses:
+        '200':
+          description: Changes, newest first. A bare array.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Change'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
 
   /feeds/rss:
     get:
       summary: RSS feed
-      description: Get an RSS feed of recent changes
+      description: |
+        Changes from the last 7 days. The item count, title, description and
+        link come from `notifications.rss` in the daemon config. The feed takes
+        no query parameters. Returns `404` when `notifications.rss.enabled` is
+        false.
       operationId: getRSSFeed
       tags: [feeds]
-      parameters:
-        - name: namespace
-          in: query
-          description: Filter by namespace pattern
-          schema:
-            type: string
-        - name: keywords
-          in: query
-          description: Filter by keywords
-          schema:
-            type: string
       responses:
         '200':
-          description: RSS feed
+          description: RSS 2.0 feed
           content:
             application/rss+xml:
               schema:
                 type: string
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
 
   /feeds/atom:
     get:
       summary: Atom feed
-      description: Get an Atom feed of recent changes
+      description: The same items and configuration as the RSS feed.
       operationId: getAtomFeed
       tags: [feeds]
       responses:
@@ -327,6 +536,87 @@ paths:
             application/atom+xml:
               schema:
                 type: string
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /feeds/json:
+    get:
+      summary: JSON feed
+      description: The same items and configuration as the RSS feed.
+      operationId: getJSONFeed
+      tags: [feeds]
+      responses:
+        '200':
+          description: JSON Feed
+          content:
+            application/feed+json:
+              schema:
+                type: object
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /webhooks/test:
+    post:
+      summary: Send a test webhook to a URL
+      description: |
+        Sends a POST with a small JSON test payload to the given URL and
+        reports the HTTP status the receiver returned. No authentication is
+        required, so an operator who exposes the daemon to the internet should
+        restrict this route at the proxy. The `secret` field is accepted but
+        not used to sign this payload.
+      operationId: testWebhook
+      tags: [webhooks]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [url]
+              properties:
+                url:
+                  type: string
+                  format: uri
+                secret:
+                  type: string
+                headers:
+                  type: object
+                  additionalProperties:
+                    type: string
+      responses:
+        '200':
+          description: |
+            Always `200` once the request is valid. `status` is `success` when
+            the receiver answered (any HTTP status, see `status_code`) and
+            `error` when the connection failed.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    enum: [success, error]
+                  message:
+                    type: string
+                  status_code:
+                    type: integer
+                    description: Present when status is success
+                  error:
+                    type: string
+                    description: Present when status is error
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
 
   /stats:
     get:
@@ -340,45 +630,107 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/StatsResponse'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /health:
+    servers:
+      - url: http://localhost:8080
+        description: Served at the root, not under /api/v1
+    get:
+      summary: Health check
+      description: Checks the database and the registry. Returns `503` when the status is not `healthy`.
+      operationId: getHealth
+      tags: [health]
+      responses:
+        '200':
+          description: Healthy
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+        '503':
+          description: Degraded or unhealthy
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+
+  /ready:
+    servers:
+      - url: http://localhost:8080
+        description: Served at the root, not under /api/v1
+    get:
+      summary: Readiness check
+      description: Pings the database.
+      operationId: getReady
+      tags: [health]
+      responses:
+        '200':
+          description: Ready
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StatusResponse'
+              example:
+                status: ready
+        '503':
+          description: Database not ready
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
 
 components:
   securitySchemes:
-    ApiKeyAuth:
+    ApiKeyHeader:
       type: apiKey
       in: header
       name: X-API-Key
+    BearerAuth:
+      type: http
+      scheme: bearer
+      description: The subscription API key
+    ApiKeyQuery:
+      type: apiKey
+      in: query
+      name: api_key
 
   parameters:
     subscriptionId:
       name: id
       in: path
       required: true
+      description: Subscription ID. The API key must belong to this subscription.
       schema:
         type: string
         format: uuid
-    limit:
-      name: limit
-      in: query
+    serverName:
+      name: name
+      in: path
+      required: true
+      description: Server name. Names contain a slash, so escape it as `%2F`.
       schema:
-        type: integer
-        default: 50
-        maximum: 100
+        type: string
     offset:
       name: offset
       in: query
       schema:
         type: integer
         default: 0
+        minimum: 0
 
   responses:
     BadRequest:
-      description: Bad request
+      description: Invalid request body, parameter or ID
       content:
         application/json:
           schema:
             $ref: '#/components/schemas/ErrorResponse'
     Unauthorized:
-      description: Unauthorized
+      description: The API key is missing or does not match
       content:
         application/json:
           schema:
@@ -389,6 +741,8 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/ErrorResponse'
+    TooManyRequests:
+      description: More than 100 requests per minute from this IP
     InternalError:
       description: Internal server error
       content:
@@ -399,10 +753,11 @@ components:
   schemas:
     CreateSubscriptionRequest:
       type: object
-      required: [name, filters, channels]
+      required: [name, channels]
       properties:
         name:
           type: string
+          minLength: 1
           maxLength: 255
         description:
           type: string
@@ -421,31 +776,39 @@ components:
       properties:
         name:
           type: string
+          minLength: 1
+          maxLength: 255
         description:
           type: string
+          maxLength: 1000
         filters:
           $ref: '#/components/schemas/SubscriptionFilter'
         channels:
           type: array
+          maxItems: 10
+          description: When non-empty, replaces all existing channels
           items:
             $ref: '#/components/schemas/ChannelRequest'
 
     SubscriptionFilter:
       type: object
+      description: All set filters must match (AND). An empty filter matches every change.
       properties:
         namespaces:
           type: array
           items:
             type: string
-          description: Namespace patterns (glob-style)
+          description: Namespace patterns. One `*` at the start or the end is supported.
         keywords:
           type: array
           items:
             type: string
+          description: Matched against the server name and description
         servers:
           type: array
           items:
             type: string
+          description: Exact server names
         change_types:
           type: array
           items:
@@ -455,6 +818,7 @@ components:
           type: array
           items:
             type: string
+          description: Package registry types such as npm or pypi
 
     ChannelRequest:
       type: object
@@ -462,26 +826,38 @@ components:
       properties:
         type:
           type: string
-          enum: [discord, slack, email, webhook]
+          enum: [discord, slack, email, webhook, telegram, teams]
         config:
           $ref: '#/components/schemas/ChannelConfig'
 
     ChannelConfig:
       type: object
+      description: |
+        Set the keys for the channel's type. Responses mask webhook URLs and
+        replace `secret` and `telegram_bot_token` with `***`.
       properties:
         webhook_url:
           type: string
-          description: Discord or Slack webhook URL
+          description: Discord webhook URL
         username:
           type: string
+          description: Discord display name
         avatar_url:
           type: string
+          description: Discord avatar URL
+        slack_webhook_url:
+          type: string
+          description: Slack incoming webhook URL
+        slack_channel:
+          type: string
+          description: Slack channel override
         email:
           type: string
           format: email
         digest:
           type: string
           enum: [immediate, hourly, daily, weekly]
+          description: Stored, but digest emails are not delivered yet. Changes are still sent immediately.
         url:
           type: string
           description: Generic webhook URL
@@ -494,7 +870,14 @@ components:
             type: string
         secret:
           type: string
-          description: HMAC secret for webhook signing
+          description: HMAC secret used to sign generic webhook payloads
+        telegram_chat_id:
+          type: string
+        telegram_bot_token:
+          type: string
+        teams_webhook_url:
+          type: string
+          description: Microsoft Teams incoming webhook URL
 
     Subscription:
       type: object
@@ -524,6 +907,14 @@ components:
         last_notified:
           type: string
           format: date-time
+        api_key_hint:
+          type: string
+          description: Last four characters of the API key
+        notification_count:
+          type: integer
+        last_reset:
+          type: string
+          format: date-time
 
     SubscriptionResponse:
       allOf:
@@ -532,7 +923,7 @@ components:
           properties:
             api_key:
               type: string
-              description: API key (only returned on creation)
+              description: The API key. Returned only by the create call.
 
     Channel:
       type: object
@@ -540,12 +931,19 @@ components:
         id:
           type: string
           format: uuid
+        subscription_id:
+          type: string
+          format: uuid
         type:
           type: string
+          enum: [discord, slack, email, webhook, telegram, teams]
         config:
           $ref: '#/components/schemas/ChannelConfig'
         enabled:
           type: boolean
+        created_at:
+          type: string
+          format: date-time
         success_count:
           type: integer
         failure_count:
@@ -556,11 +954,72 @@ components:
         last_failure:
           type: string
           format: date-time
+        last_error:
+          type: string
+
+    TestSubscriptionResponse:
+      type: object
+      properties:
+        message:
+          type: string
+        success:
+          type: boolean
+          description: True only when every channel accepted the test message
+        results:
+          type: array
+          items:
+            type: object
+            properties:
+              channel_id:
+                type: string
+                format: uuid
+              type:
+                type: string
+              success:
+                type: boolean
+              error:
+                type: string
+                description: Present when success is false
+
+    Notification:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        subscription_id:
+          type: string
+          format: uuid
+        channel_id:
+          type: string
+          format: uuid
+        change_id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [pending, sent, failed]
+        attempts:
+          type: integer
+        next_retry:
+          type: string
+          format: date-time
+        sent_at:
+          type: string
+          format: date-time
+        error:
+          type: string
+        created_at:
+          type: string
+          format: date-time
 
     Change:
       type: object
       properties:
         id:
+          type: string
+          format: uuid
+        snapshot_id:
           type: string
           format: uuid
         server_name:
@@ -577,6 +1036,8 @@ components:
           items:
             $ref: '#/components/schemas/FieldChange'
         server:
+          $ref: '#/components/schemas/Server'
+        previous_server:
           $ref: '#/components/schemas/Server'
         detected_at:
           type: string
@@ -597,10 +1058,12 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Change'
-        next_cursor:
-          type: string
         total_count:
           type: integer
+          description: Number of changes in this response
+        next_cursor:
+          type: string
+          description: Reserved. The daemon does not set it.
 
     Server:
       type: object
@@ -645,6 +1108,35 @@ components:
                 type: string
               url:
                 type: string
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    StatusResponse:
+      type: object
+      properties:
+        status:
+          type: string
+
+    HealthResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          enum: [healthy, degraded]
+        version:
+          type: string
+        timestamp:
+          type: string
+          format: date-time
+        checks:
+          type: object
+          description: '`database` and `registry`, each `healthy` or `unhealthy`'
+          additionalProperties:
+            type: string
 
     StatsResponse:
       type: object
@@ -674,5 +1166,6 @@ components:
           type: string
         details:
           type: object
+          description: Validation detail, under the key `info`
           additionalProperties:
             type: string

@@ -373,7 +373,7 @@ go build -o mcp-notify-cli ./cmd/mcp-notify-cli
 
 # Export changes to CSV
 ./mcp-notify-cli changes --limit 100 -o json \
-  | jq -r '.[] | [.detected_at, .type, .server_name] | @csv' > changes.csv
+  | jq -r '.[] | [.detected_at, .change_type, .server_name] | @csv' > changes.csv
 ```
 
 ---
