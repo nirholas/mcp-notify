@@ -1,6 +1,8 @@
 # Changes API
 
-Query detected changes in the MCP Registry.
+Query changes the poller detected in the MCP Registry.
+
+All examples use `http://localhost:8080`, the default listen address. Replace it with the URL of your own deployment. These endpoints need no API key.
 
 ## List Changes
 
@@ -12,13 +14,10 @@ GET /api/v1/changes
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `limit` | integer | 50 | Maximum results (1-100) |
-| `offset` | integer | 0 | Pagination offset |
-| `change_type` | string | - | Filter: `new`, `updated`, `removed` |
-| `server_name` | string | - | Filter by server name (partial match) |
-| `namespace` | string | - | Filter by namespace prefix |
-| `since` | string | - | ISO 8601 timestamp (changes after) |
-| `until` | string | - | ISO 8601 timestamp (changes before) |
+| `since` | string | 24 hours ago | RFC 3339 timestamp (`2026-01-01T00:00:00Z`). Only changes detected after it. A malformed value returns 400 |
+| `limit` | integer | 100 | Maximum results (1-500) |
+
+Changes come back newest first. There is no offset or cursor: page by moving `since` forward. Filtering by change type or server happens client-side, or per server with [`/servers/{name}/changes`](servers.md#server-change-history).
 
 ### Response
 
@@ -26,8 +25,9 @@ GET /api/v1/changes
 {
   "changes": [
     {
-      "id": "chg_xyz789",
-      "server_name": "@anthropic/claude-mcp",
+      "id": "6f1d3f0e-8c1a-4b53-9a43-0a6d2f3a9b11",
+      "snapshot_id": "0c9e5b0a-3f57-4a3a-8d0e-5b2c1d7e4f10",
+      "server_name": "io.github.user/my-mcp-server",
       "change_type": "updated",
       "previous_version": "1.2.0",
       "new_version": "1.3.0",
@@ -39,35 +39,39 @@ GET /api/v1/changes
         },
         {
           "field": "description",
-          "old_value": "Claude MCP integration",
-          "new_value": "Claude MCP integration with vision support"
+          "old_value": "My MCP integration",
+          "new_value": "My MCP integration with vision support"
         }
       ],
       "server": {
-        "name": "@anthropic/claude-mcp",
-        "display_name": "Claude MCP",
-        "description": "Claude MCP integration with vision support",
-        "version": "1.3.0",
+        "name": "io.github.user/my-mcp-server",
+        "description": "My MCP integration with vision support",
         "repository": {
-          "url": "https://github.com/anthropic/claude-mcp",
+          "url": "https://github.com/user/my-mcp-server",
           "source": "github"
+        },
+        "version_detail": {
+          "version": "1.3.0",
+          "is_latest": true
         },
         "packages": [
           {
             "registry_type": "npm",
-            "name": "@anthropic/claude-mcp",
-            "url": "https://www.npmjs.com/package/@anthropic/claude-mcp"
+            "name": "@user/my-mcp-server",
+            "version": "1.3.0"
           }
-        ]
+        ],
+        "created_at": "2026-01-01T00:00:00Z",
+        "updated_at": "2026-01-05T10:30:00Z"
       },
       "detected_at": "2026-01-05T10:30:00Z"
     }
   ],
-  "total": 156,
-  "limit": 50,
-  "offset": 0
+  "total_count": 1
 }
 ```
+
+`total_count` is the number of changes in this response. `previous_server` (the prior snapshot of the server) is included for updates and removals when available.
 
 ---
 
@@ -81,69 +85,9 @@ GET /api/v1/changes/{id}
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
-| `id` | string | Change ID |
+| `id` | string | Change UUID |
 
-### Response
-
-Returns full change object with complete server snapshot.
-
----
-
-## Change Statistics
-
-```http
-GET /api/v1/changes/stats
-```
-
-### Query Parameters
-
-| Parameter | Type | Default | Description |
-|-----------|------|---------|-------------|
-| `period` | string | `24h` | Time period: `1h`, `24h`, `7d`, `30d` |
-
-### Response
-
-```json
-{
-  "period": "24h",
-  "start": "2026-01-04T12:00:00Z",
-  "end": "2026-01-05T12:00:00Z",
-  "summary": {
-    "total_changes": 42,
-    "new_servers": 15,
-    "updated_servers": 25,
-    "removed_servers": 2
-  },
-  "by_hour": [
-    {
-      "hour": "2026-01-05T10:00:00Z",
-      "new": 3,
-      "updated": 5,
-      "removed": 0
-    }
-  ],
-  "top_namespaces": [
-    {
-      "namespace": "@anthropic",
-      "count": 8
-    },
-    {
-      "namespace": "@openai",
-      "count": 6
-    }
-  ],
-  "trending_keywords": [
-    {
-      "keyword": "vision",
-      "count": 12
-    },
-    {
-      "keyword": "tools",
-      "count": 8
-    }
-  ]
-}
-```
+Returns one change object. Status 400 for an id that is not a UUID, 404 `{"error": "Change not found"}` when it does not exist.
 
 ---
 
@@ -159,40 +103,29 @@ GET /api/v1/changes/stats
 
 ## Field Changes
 
-For `updated` changes, `field_changes` contains what changed:
+For `updated` changes, `field_changes` lists what differed between snapshots. The field names the diff engine emits are:
 
 | Field | Description |
 |-------|-------------|
-| `version` | Package version |
+| `version` | Server version |
 | `description` | Server description |
-| `display_name` | Display name |
-| `repository` | Repository URL |
-| `packages` | Package registry entries |
-| `tools` | Available tools |
-| `prompts` | Available prompts |
-| `resources` | Available resources |
+| `repository` | Repository details |
+| `packages` | Package entries |
+| `remotes` | Remote endpoints |
 
 ---
 
 ## Examples
 
-### Get New Servers from Last Week
+### Changes from a Given Date
 
 ```bash
-curl "https://watch.mcpregistry.dev/api/v1/changes?change_type=new&since=2026-01-01T00:00:00Z" \
-  -H "X-API-Key: your-api-key"
+curl "http://localhost:8080/api/v1/changes?since=2026-01-01T00:00:00Z&limit=200"
 ```
 
-### Get Updates for Specific Namespace
+### Only New Servers, Filtered with jq
 
 ```bash
-curl "https://watch.mcpregistry.dev/api/v1/changes?namespace=@anthropic&change_type=updated" \
-  -H "X-API-Key: your-api-key"
-```
-
-### Get Statistics for Last 7 Days
-
-```bash
-curl "https://watch.mcpregistry.dev/api/v1/changes/stats?period=7d" \
-  -H "X-API-Key: your-api-key"
+curl -s "http://localhost:8080/api/v1/changes?since=2026-01-01T00:00:00Z" \
+  | jq '.changes[] | select(.change_type == "new") | .server_name'
 ```

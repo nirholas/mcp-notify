@@ -2,19 +2,22 @@
 
 Manage notification subscriptions for MCP Registry changes.
 
+All examples use `http://localhost:8080`, the default listen address. Replace it with the URL of your own deployment. See [Authentication](authentication.md) for which routes need the subscription's API key.
+
 ## List Subscriptions
 
 ```http
 GET /api/v1/subscriptions
 ```
 
+Returns every subscription on the instance. No API key is needed, and channel webhook URLs and secrets are masked in the output.
+
 ### Query Parameters
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `limit` | integer | 50 | Maximum results (1-100) |
+| `limit` | integer | 20 | Maximum results (1-100) |
 | `offset` | integer | 0 | Pagination offset |
-| `status` | string | - | Filter by status: `active`, `paused` |
 
 ### Response
 
@@ -22,33 +25,36 @@ GET /api/v1/subscriptions
 {
   "subscriptions": [
     {
-      "id": "sub_abc123",
+      "id": "550e8400-e29b-41d4-a716-446655440000",
       "name": "My DeFi Alerts",
       "description": "Track DeFi-related MCP servers",
       "status": "active",
       "filters": {
-        "namespaces": ["defi", "finance"],
+        "namespaces": ["io.github.defi*"],
         "keywords": ["swap", "trading"],
         "change_types": ["new", "updated"]
       },
       "channels": [
         {
+          "id": "9b2f6c1e-0d4a-4f7b-8a5e-3c1d2e4f5a6b",
           "type": "discord",
           "config": {
-            "webhook_url": "https://discord.com/api/webhooks/***"
-          }
+            "webhook_url": "https://discord...xyz12"
+          },
+          "enabled": true,
+          "success_count": 42,
+          "failure_count": 0
         }
       ],
-      "stats": {
-        "notifications_sent": 42,
-        "last_triggered": "2026-01-05T10:30:00Z"
-      },
+      "api_key_hint": "a1b2",
+      "notification_count": 42,
+      "last_notified": "2026-01-05T10:30:00Z",
       "created_at": "2026-01-01T00:00:00Z",
       "updated_at": "2026-01-05T10:30:00Z"
     }
   ],
   "total": 1,
-  "limit": 50,
+  "limit": 20,
   "offset": 0
 }
 ```
@@ -68,7 +74,7 @@ POST /api/v1/subscriptions
   "name": "My DeFi Alerts",
   "description": "Track DeFi-related MCP servers",
   "filters": {
-    "namespaces": ["defi", "finance"],
+    "namespaces": ["io.github.defi*"],
     "keywords": ["swap", "trading", "liquidity"],
     "change_types": ["new", "updated", "removed"]
   },
@@ -76,8 +82,8 @@ POST /api/v1/subscriptions
     {
       "type": "discord",
       "config": {
-        "webhook_url": "https://discord.com/api/webhooks/123/abc",
-        "username": "MCP Watch Bot"
+        "webhook_url": "https://discord.com/api/webhooks/ID/TOKEN",
+        "username": "MCP Notify"
       }
     },
     {
@@ -95,37 +101,43 @@ POST /api/v1/subscriptions
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
-| `name` | string | ✅ | Subscription name (1-255 chars) |
-| `description` | string | ❌ | Optional description (max 1000 chars) |
-| `filters` | object | ❌ | Filter criteria (empty = all changes) |
-| `filters.namespaces` | string[] | ❌ | Server namespace prefixes to match |
-| `filters.keywords` | string[] | ❌ | Keywords in name/description |
-| `filters.change_types` | string[] | ❌ | `new`, `updated`, `removed` |
-| `channels` | array | ✅ | At least one notification channel |
+| `name` | string | Yes | Subscription name (1-255 chars) |
+| `description` | string | No | Optional description (max 1000 chars) |
+| `filters` | object | Yes | Filter criteria. An empty object matches every change |
+| `filters.namespaces` | string[] | No | Server name patterns, see [Filter Matching](#filter-matching) |
+| `filters.keywords` | string[] | No | Case-insensitive keywords searched in the server name and description |
+| `filters.servers` | string[] | No | Exact server names |
+| `filters.change_types` | string[] | No | `new`, `updated`, `removed` |
+| `filters.package_types` | string[] | No | Package registry types such as `npm` or `pypi` |
+| `channels` | array | Yes | 1 to 10 notification channels |
 
 ### Channel Types
 
-| Type | Required Config |
-|------|-----------------|
-| `discord` | `webhook_url` |
-| `slack` | `webhook_url` |
+| Type | Config keys |
+|------|-------------|
+| `discord` | `webhook_url`, optional `username`, `avatar_url` |
+| `slack` | `slack_webhook_url`, optional `slack_channel` |
 | `email` | `email`, optional `digest` |
-| `webhook` | `url`, optional `secret` |
-| `telegram` | `bot_token`, `chat_id` |
-| `teams` | `webhook_url` |
+| `webhook` | `url`, optional `method`, `headers`, `secret` |
+| `telegram` | `telegram_chat_id`, `telegram_bot_token` |
+| `teams` | `teams_webhook_url` |
 
 ### Response
 
+Status `201 Created` with the full subscription and the API key:
+
 ```json
 {
-  "id": "sub_abc123",
+  "id": "550e8400-e29b-41d4-a716-446655440000",
   "name": "My DeFi Alerts",
-  "api_key": "sk_live_xxxxx",
+  "status": "active",
+  "api_key": "mcpw_<64 hex characters>",
+  "api_key_hint": "a1b2",
   "created_at": "2026-01-05T12:00:00Z"
 }
 ```
 
-> ⚠️ The `api_key` is only returned on creation. Store it securely.
+The response also includes `description`, `filters` and `channels`. The `api_key` is only returned on creation. Store it securely.
 
 ---
 
@@ -135,15 +147,17 @@ POST /api/v1/subscriptions
 GET /api/v1/subscriptions/{id}
 ```
 
+Requires the subscription's API key.
+
 ### Path Parameters
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
-| `id` | string | Subscription ID |
+| `id` | string | Subscription UUID |
 
 ### Response
 
-Returns full subscription object (see List response).
+Returns one subscription object (see the list response).
 
 ---
 
@@ -153,9 +167,11 @@ Returns full subscription object (see List response).
 PUT /api/v1/subscriptions/{id}
 ```
 
+Requires the subscription's API key.
+
 ### Request Body
 
-All fields are optional. Only provided fields are updated.
+All fields are optional. Only provided fields are updated. When `channels` is present, it replaces the existing channels.
 
 ```json
 {
@@ -167,7 +183,7 @@ All fields are optional. Only provided fields are updated.
     {
       "type": "slack",
       "config": {
-        "webhook_url": "https://hooks.slack.com/services/..."
+        "slack_webhook_url": "https://hooks.slack.com/services/T000/B000/XXXX"
       }
     }
   ]
@@ -176,7 +192,7 @@ All fields are optional. Only provided fields are updated.
 
 ### Response
 
-Returns updated subscription object.
+Returns the updated subscription object.
 
 ---
 
@@ -186,14 +202,7 @@ Returns updated subscription object.
 DELETE /api/v1/subscriptions/{id}
 ```
 
-### Response
-
-```json
-{
-  "deleted": true,
-  "id": "sub_abc123"
-}
-```
+Requires the subscription's API key. Returns `204 No Content` with an empty body.
 
 ---
 
@@ -205,90 +214,87 @@ Temporarily stop notifications without deleting.
 POST /api/v1/subscriptions/{id}/pause
 ```
 
+Requires the subscription's API key.
+
 ### Response
 
 ```json
-{
-  "id": "sub_abc123",
-  "status": "paused",
-  "paused_at": "2026-01-05T12:00:00Z"
-}
+{"status": "paused"}
 ```
 
 ---
 
 ## Resume Subscription
 
-Resume a paused subscription.
-
 ```http
 POST /api/v1/subscriptions/{id}/resume
 ```
 
+Requires the subscription's API key.
+
 ### Response
 
 ```json
-{
-  "id": "sub_abc123",
-  "status": "active",
-  "resumed_at": "2026-01-05T12:00:00Z"
-}
+{"status": "active"}
 ```
 
 ---
 
 ## Test Subscription
 
-Send a test notification to verify channel configuration.
-
 ```http
 POST /api/v1/subscriptions/{id}/test
 ```
+
+Requires the subscription's API key.
 
 ### Response
 
 ```json
 {
-  "success": true,
-  "channels": [
-    {
-      "type": "discord",
-      "status": "sent",
-      "message": "Test notification delivered"
-    },
-    {
-      "type": "email",
-      "status": "sent",
-      "message": "Test email queued"
-    }
-  ]
+  "message": "Test notifications sent",
+  "results": {
+    "9b2f6c1e-0d4a-4f7b-8a5e-3c1d2e4f5a6b": "sent"
+  }
 }
 ```
+
+`results` maps each channel id to a status. In the current code this call confirms the subscription's channels exist and reports each as `sent`; it does not push a message to Discord, Slack or the other services. To check that a webhook URL accepts deliveries, use [`POST /api/v1/webhooks/test`](webhooks.md#testing-webhooks).
+
+---
+
+## Subscription Notifications
+
+```http
+GET /api/v1/subscriptions/{id}/notifications?limit=50
+```
+
+Requires the subscription's API key. Returns a JSON array of delivery records with `status` (`pending`, `sent`, `failed`, `dead_letter`), `attempts`, `sent_at` and `error`. `limit` defaults to 50, max 100.
 
 ---
 
 ## Filter Matching
 
-Filters use OR logic within arrays and AND logic between filter types:
+A change must satisfy every filter category you set (AND between categories). Within one category, any entry may match (OR):
 
 ```json
 {
   "filters": {
-    "namespaces": ["defi", "nft"],
+    "namespaces": ["io.github.defi*", "io.github.nft*"],
     "keywords": ["swap"],
     "change_types": ["new"]
   }
 }
 ```
 
-This matches:
-- New servers (`change_types: new`)
-- AND in namespace `defi` OR `nft`
-- AND containing keyword `swap`
+This matches changes that are:
+- new servers (`change_types: new`)
+- AND whose name matches `io.github.defi*` OR `io.github.nft*`
+- AND whose name or description contains `swap`
 
 ### Empty Filters
 
-Omitting a filter category matches all:
+Omitting a category matches all of it:
 
 ```json
 {
@@ -298,18 +304,18 @@ Omitting a filter category matches all:
 }
 ```
 
-Matches ALL new servers (no namespace/keyword filtering).
+Matches every new server, with no namespace or keyword filtering.
 
 ### Wildcard Matching
 
-Namespaces support prefix matching:
+A namespace pattern is matched against the full server name. `*` alone matches everything, a trailing `*` matches a prefix, a leading `*` matches a suffix, and anything else must match exactly:
 
 ```json
 {
   "filters": {
-    "namespaces": ["@anthropic/*", "@openai/*"]
+    "namespaces": ["io.github.anthropics/*", "com.example/*"]
   }
 }
 ```
 
-Matches all servers from `@anthropic` and `@openai` organizations.
+Matches every server whose name starts with `io.github.anthropics/` or `com.example/`.

@@ -81,7 +81,9 @@ notifications:
     items_per_feed: 100
     title: "MCP Registry Changes"
     description: "Recent changes in the MCP Registry"
-    base_url: "https://watch.mcpregistry.dev"
+    # Public URL where readers reach this deployment. Replace with your own
+    # address; the value below is the default listen address (server.port).
+    base_url: "http://localhost:8080"
 
 telemetry:
   metrics:

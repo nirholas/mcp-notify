@@ -1,10 +1,10 @@
 # Webhooks
 
-Receive real-time HTTP callbacks when MCP Registry changes match your subscription filters.
+Receive HTTP callbacks when MCP Registry changes match your subscription filters.
 
 ## Overview
 
-Webhooks allow you to receive push notifications to your own HTTP endpoint. When a change matches your subscription, MCP Notify sends a POST request to your configured URL.
+A `webhook` channel sends a JSON request to your own HTTP endpoint for every change that matches the subscription. The sender is implemented in `internal/notifier/webhook`.
 
 ## Configuration
 
@@ -13,11 +13,12 @@ Add a webhook channel to your subscription:
 ```json
 {
   "name": "My Webhook Alerts",
+  "filters": {"change_types": ["new", "updated"]},
   "channels": [
     {
       "type": "webhook",
       "config": {
-        "url": "https://your-server.com/webhooks/mcp",
+        "url": "https://your-server.example.com/webhooks/mcp",
         "secret": "your-hmac-secret",
         "method": "POST",
         "headers": {
@@ -33,10 +34,10 @@ Add a webhook channel to your subscription:
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
-| `url` | string | ✅ | Your webhook endpoint URL (HTTPS recommended) |
-| `secret` | string | ❌ | HMAC-SHA256 secret for signature verification |
-| `method` | string | ❌ | HTTP method: `POST` (default) or `PUT` |
-| `headers` | object | ❌ | Custom headers to include in requests |
+| `url` | string | Yes | Your webhook endpoint URL (HTTPS recommended) |
+| `secret` | string | No | HMAC-SHA256 secret used to sign each request |
+| `method` | string | No | HTTP method, `POST` (default) or `PUT` |
+| `headers` | object | No | Custom headers added to every request |
 
 ---
 
@@ -46,125 +47,97 @@ When a change is detected, your endpoint receives:
 
 ```http
 POST /webhooks/mcp HTTP/1.1
-Host: your-server.com
+Host: your-server.example.com
 Content-Type: application/json
 User-Agent: MCP-Notify/1.0
-X-Webhook-ID: wh_abc123xyz
-X-Webhook-Timestamp: 1704456600
-X-Webhook-Signature: sha256=a1b2c3d4e5f6...
+X-Timestamp: 1704456600
+X-Signature-256: sha256=a1b2c3d4e5f6...
+X-Hub-Signature-256: sha256=a1b2c3d4e5f6...
 ```
+
+The two signature headers carry the same value and are present only when a `secret` is configured. Custom `headers` from the channel config are added as well.
 
 ### Request Body
 
 ```json
 {
-  "id": "evt_abc123",
-  "type": "change.detected",
+  "event_type": "server.updated",
+  "event_id": "6f1d3f0e-8c1a-4b53-9a43-0a6d2f3a9b11",
   "timestamp": "2026-01-05T10:30:00Z",
-  "subscription": {
-    "id": "sub_xyz789",
-    "name": "My Webhook Alerts"
-  },
-  "change": {
-    "id": "chg_def456",
-    "server_name": "@anthropic/claude-mcp",
-    "change_type": "updated",
+  "server": {
+    "name": "io.github.user/my-mcp-server",
+    "description": "My MCP integration",
+    "version": "1.3.0",
     "previous_version": "1.2.0",
-    "new_version": "1.3.0",
-    "field_changes": [
-      {
-        "field": "version",
-        "old_value": "1.2.0",
-        "new_value": "1.3.0"
-      }
-    ],
-    "server": {
-      "name": "@anthropic/claude-mcp",
-      "display_name": "Claude MCP",
-      "description": "Official Claude MCP integration",
-      "version": "1.3.0",
-      "repository": {
-        "url": "https://github.com/anthropic/claude-mcp",
-        "source": "github"
-      }
+    "repository": {
+      "url": "https://github.com/user/my-mcp-server",
+      "source": "github"
     },
-    "detected_at": "2026-01-05T10:30:00Z"
-  }
+    "packages": [
+      {"registry_type": "npm", "name": "@user/my-mcp-server", "version": "1.3.0"}
+    ]
+  },
+  "changes": [
+    {
+      "field": "version",
+      "old_value": "1.2.0",
+      "new_value": "1.3.0"
+    }
+  ],
+  "registry_url": "https://registry.modelcontextprotocol.io/..."
 }
 ```
+
+`event_id` is the change UUID, so it works for de-duplication. `timestamp` is the time the change was detected. `changes` appears only for updates.
 
 ---
 
 ## Signature Verification
 
-If you configured a `secret`, verify webhook authenticity using HMAC-SHA256:
+With a `secret` configured, the signature is the hex HMAC-SHA256 of the raw request body, keyed with the secret, prefixed with `sha256=`. Compute it over the exact bytes you received, before any JSON parsing.
 
-### Headers
-
-| Header | Description |
-|--------|-------------|
-| `X-Webhook-ID` | Unique webhook delivery ID |
-| `X-Webhook-Timestamp` | Unix timestamp of delivery |
-| `X-Webhook-Signature` | HMAC-SHA256 signature |
-
-### Verification Algorithm
+### Python
 
 ```python
 import hmac
 import hashlib
 
-def verify_webhook(payload: bytes, signature: str, secret: str, timestamp: str) -> bool:
-    # Construct signed payload
-    signed_payload = f"{timestamp}.{payload.decode()}"
-    
-    # Compute expected signature
-    expected = hmac.new(
-        secret.encode(),
-        signed_payload.encode(),
-        hashlib.sha256
-    ).hexdigest()
-    
-    # Compare signatures (timing-safe)
-    expected_sig = f"sha256={expected}"
-    return hmac.compare_digest(expected_sig, signature)
+def verify_webhook(raw_body: bytes, signature: str, secret: str) -> bool:
+    expected = "sha256=" + hmac.new(secret.encode(), raw_body, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(expected, signature)
 ```
 
-### Node.js Example
+### Node.js
 
 ```javascript
 const crypto = require('crypto');
 
-function verifyWebhook(payload, signature, secret, timestamp) {
-  const signedPayload = `${timestamp}.${payload}`;
-  const expectedSig = 'sha256=' + crypto
+function verifyWebhook(rawBody, signature, secret) {
+  const expected = 'sha256=' + crypto
     .createHmac('sha256', secret)
-    .update(signedPayload)
+    .update(rawBody)
     .digest('hex');
-  
-  return crypto.timingSafeEqual(
-    Buffer.from(expectedSig),
-    Buffer.from(signature)
-  );
+
+  const a = Buffer.from(expected);
+  const b = Buffer.from(signature);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 ```
 
-### Go Example
+### Go
 
 ```go
 import (
     "crypto/hmac"
     "crypto/sha256"
     "encoding/hex"
-    "fmt"
 )
 
-func VerifyWebhook(payload []byte, signature, secret, timestamp string) bool {
-    signedPayload := fmt.Sprintf("%s.%s", timestamp, string(payload))
-    
+func VerifyWebhook(rawBody []byte, signature, secret string) bool {
     h := hmac.New(sha256.New, []byte(secret))
-    h.Write([]byte(signedPayload))
+    h.Write(rawBody)
     expected := "sha256=" + hex.EncodeToString(h.Sum(nil))
-    
+
     return hmac.Equal([]byte(expected), []byte(signature))
 }
 ```
@@ -173,59 +146,41 @@ func VerifyWebhook(payload []byte, signature, secret, timestamp string) bool {
 
 ## Response Requirements
 
-Your webhook endpoint must:
-
-1. **Return 2xx status** within 30 seconds
-2. **Be idempotent** - same webhook may be delivered multiple times
-
-### Success Response
-
-```http
-HTTP/1.1 200 OK
-Content-Type: application/json
-
-{"received": true}
-```
+Your endpoint must return a 2xx status. Any other status, or no answer within the sender timeout (`notifications.webhook.timeout`, default 10 seconds), counts as a failed delivery. Make your handler idempotent: the same change can be delivered more than once after a retry.
 
 ### Retry Behavior
 
-If your endpoint fails or times out, we retry with exponential backoff:
-
-| Attempt | Delay |
-|---------|-------|
-| 1 | Immediate |
-| 2 | 1 minute |
-| 3 | 5 minutes |
-| 4 | 30 minutes |
-| 5 | 2 hours |
-
-After 5 failed attempts, the webhook is marked as failed and won't be retried.
+The sender retries a failed request up to `notifications.webhook.retry_attempts` times (default 3), waiting `retry_delay` (default 2 seconds) multiplied by the attempt number. A delivery that still fails is queued for retry by the dispatcher, and once its maximum attempts are used the notification is marked `dead_letter` in the database.
 
 ---
 
 ## Event Types
 
-| Type | Description |
-|------|-------------|
-| `change.detected` | New change matching subscription filters |
-| `subscription.test` | Test webhook from dashboard/API |
-| `subscription.paused` | Subscription was paused |
-| `subscription.resumed` | Subscription was resumed |
+| `event_type` | Description |
+|--------------|-------------|
+| `server.new` | A server was added to the registry |
+| `server.updated` | A server's version or metadata changed |
+| `server.removed` | A server was removed from the registry |
 
 ---
 
 ## Testing Webhooks
 
-### Using the API
+### Send a test request to a URL
+
+`POST /api/v1/webhooks/test` sends one test request to a URL without creating a subscription. All examples use `http://localhost:8080`, the default listen address; replace it with the URL of your own deployment.
 
 ```bash
-curl -X POST "https://watch.mcpregistry.dev/api/v1/subscriptions/{id}/test" \
-  -H "X-API-Key: your-api-key"
+curl -X POST "http://localhost:8080/api/v1/webhooks/test" \
+  -H "Content-Type: application/json" \
+  -d '{"url": "https://your-server.example.com/webhooks/mcp"}'
 ```
+
+Your endpoint receives `{"type": "test", "message": "This is a test webhook from MCP Notify", "timestamp": "..."}`. The response is `{"status": "success", "status_code": 200}`, or `{"status": "error", "error": "..."}` when the request could not be sent. The test request is not signed.
 
 ### Using webhook.site
 
-For testing, use [webhook.site](https://webhook.site) to get a temporary URL:
+For a throwaway endpoint, use [webhook.site](https://webhook.site) to get a temporary URL and put it in the channel config:
 
 ```json
 {
@@ -242,13 +197,11 @@ For testing, use [webhook.site](https://webhook.site) to get a temporary URL:
 
 ## Security Best Practices
 
-1. **Always use HTTPS** - Plain HTTP webhooks are rejected in production
-2. **Verify signatures** - Always validate the HMAC signature
-3. **Check timestamps** - Reject webhooks older than 5 minutes
-4. **Use unique secrets** - Generate a unique secret per subscription
-5. **Implement idempotency** - Use `X-Webhook-ID` to deduplicate
-
-### Timestamp Validation
+1. **Use HTTPS** so the payload and your custom headers are encrypted in transit.
+2. **Verify signatures** on every request when a secret is set.
+3. **Check `X-Timestamp`** and reject requests older than a few minutes, to limit replays. The timestamp is not part of the signed bytes.
+4. **Use a unique secret** per subscription.
+5. **De-duplicate on `event_id`.**
 
 ```python
 import time
@@ -256,35 +209,34 @@ import time
 MAX_AGE_SECONDS = 300  # 5 minutes
 
 def is_timestamp_valid(timestamp: str) -> bool:
-    webhook_time = int(timestamp)
-    current_time = int(time.time())
-    return abs(current_time - webhook_time) < MAX_AGE_SECONDS
+    return abs(int(time.time()) - int(timestamp)) < MAX_AGE_SECONDS
 ```
 
 ---
 
 ## Debugging
 
-### Check Webhook Delivery Status
+### Check delivery status
+
+A subscription's channels report delivery counters. Fetch it with its API key:
 
 ```bash
-curl "https://watch.mcpregistry.dev/api/v1/subscriptions/{id}" \
-  -H "X-API-Key: your-api-key"
+curl "http://localhost:8080/api/v1/subscriptions/$SUBSCRIPTION_ID" \
+  -H "X-API-Key: $API_KEY"
 ```
 
-Response includes delivery stats:
+Each entry in `channels` includes:
 
 ```json
 {
-  "channels": [{
-    "type": "webhook",
-    "stats": {
-      "total_sent": 42,
-      "total_failed": 2,
-      "last_success": "2026-01-05T10:30:00Z",
-      "last_failure": "2026-01-04T08:15:00Z",
-      "last_error": "Connection timeout"
-    }
-  }]
+  "type": "webhook",
+  "enabled": true,
+  "success_count": 42,
+  "failure_count": 2,
+  "last_success": "2026-01-05T10:30:00Z",
+  "last_failure": "2026-01-04T08:15:00Z",
+  "last_error": "unexpected status code 500: ..."
 }
 ```
+
+Per-delivery records are available from `GET /api/v1/subscriptions/{id}/notifications`.

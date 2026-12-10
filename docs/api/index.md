@@ -10,30 +10,35 @@ The MCP Notify API is a RESTful API for managing subscriptions, querying changes
 
 ## Base URL
 
+MCP Notify is self-hosted. The daemon listens on port 8080 by default, so the examples in this section use:
+
 ```
 http://localhost:8080/api/v1
 ```
 
+Replace `http://localhost:8080` with the URL of your own deployment.
+
 ## Authentication
 
-API requests require authentication using an API key in the `X-API-Key` header:
+Creating a subscription and reading changes, servers, feeds and stats need no credentials. Routes under `/subscriptions/{id}` need that subscription's API key, sent as `Authorization: Bearer <key>` or in the `X-API-Key` header:
 
 ```bash
-curl -H "X-API-Key: mcp_xxxxxxxxxxxx" http://localhost:8080/api/v1/subscriptions
+curl -H "X-API-Key: mcpw_xxxxxxxxxxxx" http://localhost:8080/api/v1/subscriptions/$SUBSCRIPTION_ID
 ```
 
 !!! note "API Keys"
-    API keys are generated when you create a subscription. Save them securely—they're only shown once!
+    A subscription's API key is returned once, in the response that creates it. Save it securely, it cannot be retrieved again. See [Authentication](authentication.md).
 
 ## Endpoints Overview
 
 ### Health & Status
 
+These two live at the server root, not under `/api/v1`.
+
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | <span class="api-method get">GET</span> | `/health` | Health check |
 | <span class="api-method get">GET</span> | `/ready` | Readiness check |
-| <span class="api-method get">GET</span> | `/metrics` | Prometheus metrics |
 
 ### Subscriptions
 
@@ -47,6 +52,7 @@ curl -H "X-API-Key: mcp_xxxxxxxxxxxx" http://localhost:8080/api/v1/subscriptions
 | <span class="api-method post">POST</span> | `/subscriptions/{id}/pause` | [Pause subscription](subscriptions.md#pause-subscription) |
 | <span class="api-method post">POST</span> | `/subscriptions/{id}/resume` | [Resume subscription](subscriptions.md#resume-subscription) |
 | <span class="api-method post">POST</span> | `/subscriptions/{id}/test` | [Test subscription](subscriptions.md#test-subscription) |
+| <span class="api-method get">GET</span> | `/subscriptions/{id}/notifications` | Delivery records for a subscription |
 
 ### Changes
 
@@ -60,8 +66,8 @@ curl -H "X-API-Key: mcp_xxxxxxxxxxxx" http://localhost:8080/api/v1/subscriptions
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | <span class="api-method get">GET</span> | `/servers` | [List servers](servers.md#list-servers) |
-| <span class="api-method get">GET</span> | `/servers/search` | [Search servers](servers.md#search-servers) |
 | <span class="api-method get">GET</span> | `/servers/{name}` | [Get server](servers.md#get-server) |
+| <span class="api-method get">GET</span> | `/servers/{name}/changes` | [Server change history](servers.md#server-change-history) |
 
 ### Feeds
 
@@ -77,47 +83,30 @@ curl -H "X-API-Key: mcp_xxxxxxxxxxxx" http://localhost:8080/api/v1/subscriptions
 |--------|----------|-------------|
 | <span class="api-method get">GET</span> | `/stats` | [Get statistics](statistics.md) |
 
+### Webhook testing
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| <span class="api-method post">POST</span> | `/webhooks/test` | [Send a test request to a webhook URL](webhooks.md#testing-webhooks) |
+
 ## Rate Limiting
 
-Rate limits are applied per API key:
-
-| Limit | Value |
-|-------|-------|
-| Requests per minute | 60 |
-| Burst | 10 |
-
-Rate limit headers are included in all responses:
-
-```http
-X-RateLimit-Limit: 60
-X-RateLimit-Remaining: 59
-X-RateLimit-Reset: 1704456000
-```
+The server applies one global limit of 100 requests per minute per client IP. Requests over the limit receive `429 Too Many Requests`.
 
 ## Error Responses
 
-All errors follow a consistent format:
+Errors are JSON. Handler errors use:
 
 ```json
 {
-  "error": "Error message here",
-  "code": "ERROR_CODE",
-  "details": {}
+  "error": "Validation failed",
+  "details": {"info": "Key: 'CreateSubscriptionRequest.Name' Error:Field validation for 'Name' failed on the 'required' tag"}
 }
 ```
 
-### Common Error Codes
-
-| Status | Code | Description |
-|--------|------|-------------|
-| 400 | `BAD_REQUEST` | Invalid request body or parameters |
-| 401 | `UNAUTHORIZED` | Missing or invalid API key |
-| 403 | `FORBIDDEN` | Insufficient permissions |
-| 404 | `NOT_FOUND` | Resource not found |
-| 429 | `RATE_LIMITED` | Too many requests |
-| 500 | `INTERNAL_ERROR` | Server error |
+See [Errors](errors.md) for status codes and the authentication error bodies.
 
 ## SDKs
 
-- [Go SDK](../sdk/index.md) - Official Go client
-- OpenAPI spec available at `/api/v1/openapi.yaml`
+- [Go SDK](../sdk/index.md): the client in `pkg/client`
+- The OpenAPI spec is served by the daemon at `/api/openapi.yaml`, with Swagger UI at `/api/docs`

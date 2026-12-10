@@ -1,6 +1,8 @@
 # Servers API
 
-Query MCP servers tracked from the registry.
+Read MCP servers from the official MCP Registry through your MCP Notify instance. Requests are answered by querying the registry configured in `registry.url`, so no database data is involved except for change history.
+
+All examples use `http://localhost:8080`, the default listen address. Replace it with the URL of your own deployment. These endpoints need no API key.
 
 ## List Servers
 
@@ -8,15 +10,7 @@ Query MCP servers tracked from the registry.
 GET /api/v1/servers
 ```
 
-### Query Parameters
-
-| Parameter | Type | Default | Description |
-|-----------|------|---------|-------------|
-| `limit` | integer | 100 | Maximum results (1-500) |
-| `offset` | integer | 0 | Pagination offset |
-| `namespace` | string | - | Filter by namespace prefix |
-| `sort` | string | `name` | Sort by: `name`, `updated`, `created` |
-| `order` | string | `asc` | Order: `asc`, `desc` |
+The endpoint takes no query parameters. It pages through the whole registry and returns every server.
 
 ### Response
 
@@ -24,31 +18,38 @@ GET /api/v1/servers
 {
   "servers": [
     {
-      "name": "@anthropic/claude-mcp",
-      "display_name": "Claude MCP",
-      "description": "Official Claude MCP integration",
-      "version": "1.3.0",
+      "name": "io.github.user/my-mcp-server",
+      "description": "A useful MCP server",
       "repository": {
-        "url": "https://github.com/anthropic/claude-mcp",
+        "url": "https://github.com/user/my-mcp-server",
         "source": "github"
+      },
+      "version_detail": {
+        "version": "1.0.0",
+        "is_latest": true
       },
       "packages": [
         {
           "registry_type": "npm",
-          "name": "@anthropic/claude-mcp",
-          "version": "1.3.0",
-          "url": "https://www.npmjs.com/package/@anthropic/claude-mcp"
+          "name": "@user/my-mcp-server",
+          "version": "1.0.0"
         }
       ],
-      "first_seen": "2025-06-15T00:00:00Z",
-      "last_updated": "2026-01-05T10:30:00Z"
+      "remotes": [
+        {
+          "transport_type": "streamable-http",
+          "url": "https://example.com/mcp"
+        }
+      ],
+      "created_at": "2026-01-01T00:00:00Z",
+      "updated_at": "2026-01-15T12:00:00Z"
     }
   ],
-  "total": 1250,
-  "limit": 100,
-  "offset": 0
+  "count": 1
 }
 ```
+
+`packages` and `remotes` are omitted when a server has none. To search, filter the list on the client side, or use the `search_servers` tool of the [MCP server](../mcp-server/tools.md).
 
 ---
 
@@ -62,152 +63,34 @@ GET /api/v1/servers/{name}
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
-| `name` | string | Server name (URL encoded) |
+| `name` | string | Server name. It contains a slash, so percent-encode it (`io.github.user%2Fmy-mcp-server`) |
 
 ### Example
 
 ```bash
-curl "https://watch.mcpregistry.dev/api/v1/servers/%40anthropic%2Fclaude-mcp" \
-  -H "X-API-Key: your-api-key"
+curl "http://localhost:8080/api/v1/servers/io.github.user%2Fmy-mcp-server"
 ```
 
 ### Response
 
-```json
-{
-  "name": "@anthropic/claude-mcp",
-  "display_name": "Claude MCP",
-  "description": "Official Claude MCP integration with vision support",
-  "version": "1.3.0",
-  "repository": {
-    "url": "https://github.com/anthropic/claude-mcp",
-    "source": "github",
-    "stars": 1250,
-    "forks": 89
-  },
-  "packages": [
-    {
-      "registry_type": "npm",
-      "name": "@anthropic/claude-mcp",
-      "version": "1.3.0",
-      "url": "https://www.npmjs.com/package/@anthropic/claude-mcp"
-    },
-    {
-      "registry_type": "pypi",
-      "name": "claude-mcp",
-      "version": "1.3.0",
-      "url": "https://pypi.org/project/claude-mcp/"
-    }
-  ],
-  "tools": [
-    {
-      "name": "analyze_image",
-      "description": "Analyze an image using Claude's vision capabilities"
-    },
-    {
-      "name": "generate_text",
-      "description": "Generate text using Claude"
-    }
-  ],
-  "prompts": [
-    {
-      "name": "code_review",
-      "description": "Review code for bugs and improvements"
-    }
-  ],
-  "resources": [],
-  "metadata": {
-    "author": "Anthropic",
-    "license": "MIT",
-    "homepage": "https://anthropic.com/claude"
-  },
-  "first_seen": "2025-06-15T00:00:00Z",
-  "last_updated": "2026-01-05T10:30:00Z",
-  "change_history": [
-    {
-      "id": "chg_xyz789",
-      "change_type": "updated",
-      "detected_at": "2026-01-05T10:30:00Z"
-    },
-    {
-      "id": "chg_abc456",
-      "change_type": "updated",
-      "detected_at": "2026-01-02T14:20:00Z"
-    }
-  ]
-}
-```
+Returns the latest version of the server as one object with the fields shown above. Status 404 with `{"error": "Server not found"}` when the registry does not know the name.
 
 ---
 
-## Search Servers
+## Server Change History
 
 ```http
-GET /api/v1/servers/search
+GET /api/v1/servers/{name}/changes
 ```
 
-### Query Parameters
+Returns changes MCP Notify detected for one server, newest first, as a JSON array of [change objects](changes.md).
 
-| Parameter | Type | Required | Description |
-|-----------|------|----------|-------------|
-| `q` | string | ✅ | Search query (min 2 chars) |
-| `limit` | integer | ❌ | Maximum results (default 20) |
-
-### Response
-
-```json
-{
-  "query": "claude",
-  "results": [
-    {
-      "name": "@anthropic/claude-mcp",
-      "display_name": "Claude MCP",
-      "description": "Official Claude MCP integration",
-      "score": 0.95
-    },
-    {
-      "name": "@community/claude-tools",
-      "display_name": "Claude Tools",
-      "description": "Community tools for Claude",
-      "score": 0.72
-    }
-  ],
-  "total": 2
-}
-```
-
-### Search Behavior
-
-The search matches against:
-- Server name
-- Display name
-- Description
-- Package names
-- Tool names
-
-Results are ranked by relevance score.
-
----
-
-## Examples
-
-### List All Servers by Recent Updates
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `limit` | integer | 50 | Maximum results (1-100) |
 
 ```bash
-curl "https://watch.mcpregistry.dev/api/v1/servers?sort=updated&order=desc&limit=20" \
-  -H "X-API-Key: your-api-key"
+curl "http://localhost:8080/api/v1/servers/io.github.user%2Fmy-mcp-server/changes?limit=10"
 ```
 
-### Get All Servers in a Namespace
-
-```bash
-curl "https://watch.mcpregistry.dev/api/v1/servers?namespace=@anthropic" \
-  -H "X-API-Key: your-api-key"
-```
-
-### Search for AI-Related Servers
-
-```bash
-curl "https://watch.mcpregistry.dev/api/v1/servers/search?q=artificial+intelligence" \
-  -H "X-API-Key: your-api-key"
-```
+The array is empty until the poller has recorded a change for that server.
