@@ -75,7 +75,7 @@ notifications:
     retry_delay: 1s
 
   email:
-    enabled: true
+    enabled: false  # set to true after filling in smtp.host and smtp.from
     smtp:
       host: "smtp.example.com"
       port: 587

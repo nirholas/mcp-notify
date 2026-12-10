@@ -3,6 +3,8 @@ package main
 
 import (
 	"context"
+	"errors"
+	"flag"
 	"fmt"
 	"os"
 	"os/signal"
@@ -38,6 +40,15 @@ var (
 const retryLoopInterval = 5 * time.Second
 
 func main() {
+	configPath, err := parseArgs(os.Args[1:], os.Stderr)
+	if err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			os.Exit(0)
+		}
+		os.Exit(2)
+	}
+	config.SetConfigFile(configPath)
+
 	// Initialize logging
 	setupLogging()
 

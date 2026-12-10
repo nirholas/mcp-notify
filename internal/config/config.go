@@ -2,14 +2,18 @@
 package config
 
 import (
+	"errors"
 	"fmt"
+	"net/mail"
 	"os"
-	"strconv"
+	"reflect"
+	"sort"
 	"strings"
 	"time"
 
 	"github.com/go-playground/validator/v10"
 	"github.com/spf13/viper"
+	"gopkg.in/yaml.v3"
 )
 
 var configFile string
@@ -27,7 +31,7 @@ type Config struct {
 	Redis         RedisConfig         `mapstructure:"redis"`
 	Notifications NotificationsConfig `mapstructure:"notifications" validate:"required"`
 	Telemetry     TelemetryConfig     `mapstructure:"telemetry"`
-	LogLevel      string              `mapstructure:"log_level"`
+	LogLevel      string              `mapstructure:"log_level" validate:"oneof=debug info warn error"`
 }
 
 // ServerConfig holds HTTP server configuration.
@@ -125,21 +129,25 @@ type SlackConfig struct {
 	RetryDelay    time.Duration `mapstructure:"retry_delay"`
 }
 
-// EmailConfig holds email notification configuration.
+// EmailConfig holds email notification configuration. Email is off until an
+// operator turns it on; once enabled, SMTP host and sender are required (see
+// validateEmail).
 type EmailConfig struct {
-	Enabled       bool       `mapstructure:"enabled"`
-	SMTP          SMTPConfig `mapstructure:"smtp"`
-	RetryAttempts int        `mapstructure:"retry_attempts"`
+	Enabled       bool          `mapstructure:"enabled"`
+	SMTP          SMTPConfig    `mapstructure:"smtp"`
+	RetryAttempts int           `mapstructure:"retry_attempts"`
 	RetryDelay    time.Duration `mapstructure:"retry_delay"`
 }
 
-// SMTPConfig holds SMTP server configuration.
+// SMTPConfig holds SMTP server configuration. Its settings are only checked
+// when email is enabled, which is a property of the parent EmailConfig, so the
+// rules live in validateEmail rather than in tags here.
 type SMTPConfig struct {
-	Host     string `mapstructure:"host" validate:"required_if=Enabled true"`
-	Port     int    `mapstructure:"port" validate:"required_if=Enabled true,min=1,max=65535"`
+	Host     string `mapstructure:"host"`
+	Port     int    `mapstructure:"port"`
 	Username string `mapstructure:"username"`
 	Password string `mapstructure:"password"`
-	From     string `mapstructure:"from" validate:"required_if=Enabled true,omitempty,email"`
+	From     string `mapstructure:"from"`
 	TLS      bool   `mapstructure:"tls"`
 }
 
@@ -181,8 +189,118 @@ type TracingConfig struct {
 	SampleRate  float64 `mapstructure:"sample_rate" validate:"min=0,max=1"`
 }
 
-// Load loads configuration from file and environment variables.
+// envAliases are the extra variable names, besides the prefixed one derived
+// from the key, that the daemon reads. Earlier names win. The unprefixed names
+// are the ones platforms such as Railway and Heroku inject.
+var envAliases = map[string][]string{
+	"database.url":                      {"DATABASE_URL"},
+	"redis.url":                         {"REDIS_URL"},
+	"server.port":                       {"PORT"},
+	"notifications.email.smtp.host":     {"MCP_WATCH_SMTP_HOST"},
+	"notifications.email.smtp.port":     {"MCP_WATCH_SMTP_PORT"},
+	"notifications.email.smtp.username": {"MCP_WATCH_SMTP_USERNAME"},
+	"notifications.email.smtp.password": {"MCP_WATCH_SMTP_PASSWORD"},
+	"notifications.email.smtp.from":     {"MCP_WATCH_SMTP_FROM"},
+	"notifications.email.smtp.tls":      {"MCP_WATCH_SMTP_TLS"},
+}
+
+// envPrefix starts the variable name derived from every config key:
+// notifications.email.smtp.host is MCP_WATCH_NOTIFICATIONS_EMAIL_SMTP_HOST.
+const envPrefix = "MCP_WATCH_"
+
+// configKeys lists the dotted path of every setting in Config.
+func configKeys() []string {
+	var keys []string
+	var walk func(t reflect.Type, prefix string)
+	walk = func(t reflect.Type, prefix string) {
+		for i := 0; i < t.NumField(); i++ {
+			name := strings.Split(t.Field(i).Tag.Get("mapstructure"), ",")[0]
+			if name == "" || name == "-" {
+				continue
+			}
+			path := prefix + name
+			if t.Field(i).Type.Kind() == reflect.Struct {
+				walk(t.Field(i).Type, path+".")
+				continue
+			}
+			keys = append(keys, path)
+		}
+	}
+	walk(reflect.TypeOf(Config{}), "")
+	return keys
+}
+
+// envNames returns the variables that set a key, in priority order.
+func envNames(key string) []string {
+	full := envPrefix + strings.ToUpper(strings.NewReplacer(".", "_").Replace(key))
+	return append([]string{full}, envAliases[key]...)
+}
+
+// EnvVars returns every environment variable the daemon reads for its
+// configuration, sorted. Docs and sample files are checked against it so they
+// cannot name a variable that does nothing.
+func EnvVars() []string {
+	seen := map[string]bool{}
+	for _, key := range configKeys() {
+		for _, name := range envNames(key) {
+			seen[name] = true
+		}
+	}
+	names := make([]string, 0, len(seen))
+	for name := range seen {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
+}
+
+// UnknownKeys parses YAML configuration and returns the dotted path of every
+// key the daemon does not read (a misspelling, or a setting from another
+// product), sorted.
+func UnknownKeys(data []byte) ([]string, error) {
+	var doc map[string]any
+	if err := yaml.Unmarshal(data, &doc); err != nil {
+		return nil, fmt.Errorf("invalid YAML: %w", err)
+	}
+	known := map[string]bool{}
+	for _, key := range configKeys() {
+		known[key] = true
+	}
+	var unknown []string
+	var walk func(node map[string]any, prefix string)
+	walk = func(node map[string]any, prefix string) {
+		for key, value := range node {
+			path := prefix + strings.ToLower(key)
+			if child, ok := value.(map[string]any); ok {
+				walk(child, path+".")
+				continue
+			}
+			if !known[path] {
+				unknown = append(unknown, path)
+			}
+		}
+	}
+	walk(doc, "")
+	sort.Strings(unknown)
+	return unknown, nil
+}
+
+// Load loads configuration from file and environment variables, then checks
+// it. A variable beats the file, which beats the default.
 func Load() (*Config, error) {
+	cfg, err := read()
+	if err != nil {
+		return nil, err
+	}
+	if err := validateConfig(cfg); err != nil {
+		return nil, err
+	}
+	return cfg, nil
+}
+
+// read assembles the configuration from defaults, the file and the
+// environment without validating it.
+func read() (*Config, error) {
 	v := viper.New()
 
 	// Set defaults
@@ -200,18 +318,25 @@ func Load() (*Config, error) {
 		v.AddConfigPath("$HOME/.mcp-notify/")
 	}
 
-	// Environment variables
-	v.SetEnvPrefix("MCP_WATCH")
-	v.SetEnvKeyReplacer(strings.NewReplacer(".", "_"))
-	v.AutomaticEnv()
-
-	// Read config file (if exists)
-	if err := v.ReadInConfig(); err != nil {
-		if _, ok := err.(viper.ConfigFileNotFoundError); !ok {
-			// Log warning but don't fail - we can use defaults and env vars
-			fmt.Fprintf(os.Stderr, "Warning: config file issue: %v\n", err)
+	// Every key is bound to its variables explicitly. AutomaticEnv alone only
+	// sees keys that have a default or appear in the file, so a setting such as
+	// the SMTP host could not be supplied from the environment.
+	for _, key := range configKeys() {
+		if err := v.BindEnv(append([]string{key}, envNames(key)...)...); err != nil {
+			return nil, fmt.Errorf("failed to bind %s to the environment: %w", key, err)
 		}
-		// Config file not found is okay, we'll use defaults and env vars
+	}
+
+	// Read the config file. Finding none in the default locations is fine, but
+	// a file that exists and cannot be parsed, or a path the operator named that
+	// cannot be read, stops the daemon instead of silently running on defaults.
+	if err := v.ReadInConfig(); err != nil {
+		var notFound viper.ConfigFileNotFoundError
+		if configFile != "" || !errors.As(err, &notFound) {
+			return nil, fmt.Errorf("failed to read config file %s: %w", firstNonEmpty(configFile, v.ConfigFileUsed(), "config.yaml"), err)
+		}
+	} else if used := v.ConfigFileUsed(); used != "" {
+		warnUnknownKeys(used)
 	}
 
 	// Unmarshal config
@@ -220,16 +345,108 @@ func Load() (*Config, error) {
 		return nil, fmt.Errorf("failed to unmarshal config: %w", err)
 	}
 
-	// Override with environment variables for sensitive data BEFORE validation
-	cfg = overrideFromEnv(cfg)
-
-	// Validate config
-	validate := validator.New()
-	if err := validate.Struct(&cfg); err != nil {
-		return nil, fmt.Errorf("config validation failed: %w", err)
-	}
-
 	return &cfg, nil
+}
+
+// warnUnknownKeys tells the operator about settings in their file that the
+// daemon ignores, which is how a misspelled key otherwise goes unnoticed.
+func warnUnknownKeys(path string) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return
+	}
+	unknown, err := UnknownKeys(data)
+	if err != nil || len(unknown) == 0 {
+		return
+	}
+	fmt.Fprintf(os.Stderr, "Warning: %s sets keys the daemon does not read and ignores them: %s\n",
+		path, strings.Join(unknown, ", "))
+}
+
+// validateConfig checks the loaded configuration and describes every problem
+// in terms of the config key and the variable that sets it.
+func validateConfig(cfg *Config) error {
+	validate := validator.New()
+	validate.RegisterTagNameFunc(func(f reflect.StructField) string {
+		name := strings.Split(f.Tag.Get("mapstructure"), ",")[0]
+		if name == "" {
+			return f.Name
+		}
+		return name
+	})
+	validate.RegisterStructValidation(validateEmail, EmailConfig{})
+	validate.RegisterStructValidation(validateTelemetry, Config{})
+
+	err := validate.Struct(cfg)
+	if err == nil {
+		return nil
+	}
+	verrs, ok := err.(validator.ValidationErrors)
+	if !ok {
+		return fmt.Errorf("config validation failed: %w", err)
+	}
+	problems := make([]string, 0, len(verrs))
+	for _, fe := range verrs {
+		problems = append(problems, describe(fe))
+	}
+	return fmt.Errorf("config validation failed: %s", strings.Join(problems, "; "))
+}
+
+// validateEmail applies the SMTP rules only when email is enabled. The rules
+// cannot be tags on SMTPConfig because Enabled belongs to its parent.
+func validateEmail(sl validator.StructLevel) {
+	email := sl.Current().Interface().(EmailConfig)
+	if !email.Enabled {
+		return
+	}
+	smtp := email.SMTP
+	if smtp.Host == "" {
+		sl.ReportError(smtp.Host, "smtp.host", "SMTP.Host", "required_if_enabled", "")
+	}
+	if smtp.Port < 1 || smtp.Port > 65535 {
+		sl.ReportError(smtp.Port, "smtp.port", "SMTP.Port", "port", "")
+	}
+	if smtp.From == "" {
+		sl.ReportError(smtp.From, "smtp.from", "SMTP.From", "required_if_enabled", "")
+	} else if _, err := mail.ParseAddress(smtp.From); err != nil {
+		sl.ReportError(smtp.From, "smtp.from", "SMTP.From", "address", "")
+	}
+}
+
+// validateTelemetry checks the telemetry settings that depend on each other or
+// on the server.
+func validateTelemetry(sl validator.StructLevel) {
+	cfg := sl.Current().Interface().(Config)
+	if cfg.Telemetry.Tracing.Enabled && cfg.Telemetry.Tracing.Endpoint == "" {
+		sl.ReportError(cfg.Telemetry.Tracing.Endpoint, "telemetry.tracing.endpoint", "Telemetry.Tracing.Endpoint", "required_if_enabled", "")
+	}
+	if cfg.Telemetry.Metrics.Enabled && cfg.Telemetry.Metrics.Port == cfg.Server.Port {
+		sl.ReportError(cfg.Telemetry.Metrics.Port, "telemetry.metrics.port", "Telemetry.Metrics.Port", "distinct_from_server_port", "")
+	}
+}
+
+// describe turns a validation failure into a sentence an operator can act on.
+func describe(fe validator.FieldError) string {
+	key := strings.TrimPrefix(fe.Namespace(), "Config.")
+	switch fe.Tag() {
+	case "required":
+		return fmt.Sprintf("%s is required (set it in the config file or with %s)", key, strings.Join(envNames(key), " or "))
+	case "required_if_enabled":
+		owner := key[:strings.LastIndex(key, ".")]
+		if strings.HasPrefix(key, "notifications.email.") {
+			owner = "notifications.email"
+		}
+		return fmt.Sprintf("%s is required while %s.enabled is true (set it with %s, or disable it)", key, owner, strings.Join(envNames(key), " or "))
+	case "address":
+		return fmt.Sprintf("%s must be an email address such as notify@example.com or Name <notify@example.com>", key)
+	case "port":
+		return fmt.Sprintf("%s must be a port from 1 to 65535", key)
+	case "distinct_from_server_port":
+		return fmt.Sprintf("%s must differ from server.port while metrics are enabled, because both listen on this host", key)
+	case "oneof":
+		return fmt.Sprintf("%s must be one of: %s", key, fe.Param())
+	}
+	return fmt.Sprintf("%s must satisfy %s=%s", key, fe.Tag(), fe.Param())
 }
 
 func setDefaults(v *viper.Viper) {
@@ -272,7 +489,7 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("notifications.slack.retry_attempts", 3)
 	v.SetDefault("notifications.slack.retry_delay", "1s")
 
-	v.SetDefault("notifications.email.enabled", true)
+	v.SetDefault("notifications.email.enabled", false)
 	v.SetDefault("notifications.email.retry_attempts", 3)
 	v.SetDefault("notifications.email.retry_delay", "5s")
 	v.SetDefault("notifications.email.smtp.port", 587)
@@ -307,34 +524,11 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("log_level", "info")
 }
 
-func overrideFromEnv(cfg Config) Config {
-	// Override database URL from env (for sensitive credentials)
-	// Support both MCP_WATCH_DATABASE_URL and DATABASE_URL (Railway/Heroku style)
-	if url := os.Getenv("MCP_WATCH_DATABASE_URL"); url != "" {
-		cfg.Database.URL = url
-	} else if url := os.Getenv("DATABASE_URL"); url != "" {
-		cfg.Database.URL = url
-	}
-
-	// Override Redis URL from env
-	// Support both MCP_WATCH_REDIS_URL and REDIS_URL (Railway/Heroku style)
-	if url := os.Getenv("MCP_WATCH_REDIS_URL"); url != "" {
-		cfg.Redis.URL = url
-	} else if url := os.Getenv("REDIS_URL"); url != "" {
-		cfg.Redis.URL = url
-	}
-
-	// Override server port from Railway's PORT env var
-	if port := os.Getenv("PORT"); port != "" {
-		if p, err := strconv.Atoi(port); err == nil {
-			cfg.Server.Port = p
+func firstNonEmpty(values ...string) string {
+	for _, value := range values {
+		if value != "" {
+			return value
 		}
 	}
-
-	// Override SMTP password from env
-	if password := os.Getenv("MCP_WATCH_SMTP_PASSWORD"); password != "" {
-		cfg.Notifications.Email.SMTP.Password = password
-	}
-
-	return cfg
+	return ""
 }
