@@ -6,6 +6,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
@@ -212,11 +213,25 @@ func run(ctx context.Context, cfg *config.Config) error {
 	}
 
 	// Wait for all goroutines
-	if err := g.Wait(); err != nil {
-		return fmt.Errorf("component error: %w", err)
-	}
+	return componentsResult(ctx, g.Wait())
+}
 
-	return nil
+// componentsResult turns what the components returned into the outcome of the
+// run. When shutdown was requested (ctx is the root context, which a signal
+// cancels), every component stops by returning the context error or
+// http.ErrServerClosed, and that is a clean stop: reporting it as an error
+// makes every rollout on Kubernetes or Cloud Run look like a crash. A failure
+// of a component, and a shutdown that did not finish in time (a deadline
+// error from the HTTP servers), stay errors.
+func componentsResult(ctx context.Context, err error) error {
+	if err == nil {
+		return nil
+	}
+	if ctx.Err() != nil && (errors.Is(err, context.Canceled) || errors.Is(err, http.ErrServerClosed)) {
+		log.Info().Msg("Shutdown requested, all components stopped")
+		return nil
+	}
+	return fmt.Errorf("component error: %w", err)
 }
 
 func setupLogging() {
