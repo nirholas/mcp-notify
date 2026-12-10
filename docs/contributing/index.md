@@ -34,7 +34,7 @@ Thank you for your interest in contributing to MCP Notify!
 
     Fix bugs or add features via pull requests.
 
-    [:octicons-git-pull-request-24: Contributing Guide](development.md)
+    [:octicons-git-pull-request-24: Development Guide](development.md)
 
 -   :material-file-document:{ .lg .middle } **Improve Docs**
 
@@ -53,15 +53,24 @@ Thank you for your interest in contributing to MCP Notify!
 git clone https://github.com/YOUR-USERNAME/mcp-notify.git
 cd mcp-notify
 
-# Install dependencies
-make setup
+# Download dependencies
+make deps
 
 # Run tests
 make test
 
-# Start development
+# Start PostgreSQL and Redis, then the daemon
+make dev-services
+cp config.example.yaml config.yaml
 make dev
 ```
+
+## Guides
+
+- [Development Setup](development.md)
+- [Code Style](code-style.md)
+- [Testing](testing.md)
+- [Pull Requests](pull-requests.md)
 
 ## Code of Conduct
 
@@ -69,4 +78,4 @@ We are committed to providing a welcoming and inclusive experience. Please read 
 
 ## License
 
-By contributing, you agree that your contributions will be licensed under the MIT License.
+See the [LICENSE](https://github.com/nirholas/mcp-notify/blob/main/LICENSE) file in the repository for the terms that apply to the code and to contributions.

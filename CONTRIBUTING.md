@@ -68,8 +68,8 @@ make dev
 # Unit tests
 make test
 
-# Integration tests (requires Docker)
-make test-integration
+# Container-backed database tests (requires Docker)
+go test ./internal/db/...
 
 # All tests with coverage
 make test-coverage

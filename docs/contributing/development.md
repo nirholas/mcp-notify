@@ -26,34 +26,25 @@ cd mcp-notify
 ### 2. Install Dependencies
 
 ```bash
-make setup
+make deps
 ```
 
-This installs:
-
-- Go module dependencies
-- Development tools (golangci-lint, etc.)
-- Git hooks
+This runs `go mod download` and `go mod tidy`. `golangci-lint` is optional: `make lint` uses it when it is installed and falls back to `go vet` otherwise.
 
 ### 3. Start Services
 
 ```bash
-# Start PostgreSQL and Redis
-docker compose up -d postgres redis
-
-# Or start everything including the app
-make dev
+make dev-services      # docker compose up -d postgres redis, then waits 5 seconds
 ```
 
-### 4. Run the Application
+### 4. Run the Daemon
 
 ```bash
-# With hot reload
-make dev
-
-# Without hot reload
-go run ./cmd/mcp-notify
+cp config.example.yaml config.yaml
+make dev               # go run ./cmd/mcp-notify/main.go --config config.yaml
 ```
+
+The daemon reads `config.yaml` from the working directory (also `/app/`, `/etc/mcp-notify/` and `$HOME/.mcp-notify/`) and `MCP_WATCH_*` environment variables. It creates its own tables on startup, so there is no separate migration step. `make dev` does not hot reload.
 
 ## Project Structure
 
@@ -71,6 +62,7 @@ go run ./cmd/mcp-notify
 │   ├── diff/            # Diff engine
 │   ├── notifier/        # Notification senders
 │   ├── poller/          # Registry poller
+│   ├── scheduler/       # Digest and cleanup cron jobs
 │   └── subscription/    # Subscription manager
 ├── pkg/                 # Public packages
 │   ├── client/          # Go SDK
@@ -81,114 +73,67 @@ go run ./cmd/mcp-notify
 
 ## Make Commands
 
+Run `make help` for the full list.
+
 | Command | Description |
 |---------|-------------|
-| `make build` | Build all binaries |
-| `make test` | Run tests |
-| `make lint` | Run linters |
-| `make dev` | Start development server |
-| `make docker` | Build Docker image |
-| `make docs` | Serve documentation locally |
-| `make clean` | Clean build artifacts |
+| `make build` | Build the daemon and the CLI into `./bin` |
+| `make test` | `go test -v -race -short ./...` |
+| `make test-coverage` | Tests with a coverage report in `coverage.html` |
+| `make vet` / `make lint` / `make check` | `go vet`, `golangci-lint` (falls back to vet), or format plus both |
+| `make dev-services` / `make dev-down` | Start or stop PostgreSQL and Redis in Docker |
+| `make dev` | Run the daemon with `config.yaml` |
+| `make docker-build` | Build the Docker image |
+| `make clean` | Remove build artifacts |
+
+The MCP server (`cmd/mcp-notify-mcp`) is not part of `make build`. Build it with `go build ./cmd/mcp-notify-mcp`.
 
 ## Configuration
 
-Copy the example config:
-
-```bash
-cp config.example.yaml config.yaml
-```
-
-Key settings for development:
+Key settings for development in `config.yaml`:
 
 ```yaml
 server:
   port: 8080
-  
+
 database:
   url: postgres://postgres:postgres@localhost:5432/mcp_notify?sslmode=disable
-  
+
 redis:
   url: redis://localhost:6379
-  
-log:
-  level: debug
-  format: text
+
+log_level: debug
 ```
+
+Check `docker-compose.yaml` for the credentials the local PostgreSQL container uses, and [Configuration](../getting-started/configuration.md) for every key.
 
 ## Database
 
-### Migrations
-
-```bash
-# Run migrations
-make migrate-up
-
-# Rollback
-make migrate-down
-
-# Create new migration
-make migrate-create name=add_new_table
-```
-
-### Reset Database
+The daemon runs `CREATE TABLE IF NOT EXISTS` for its tables every time it starts. To start over, remove the volume:
 
 ```bash
 docker compose down -v
-docker compose up -d postgres
-make migrate-up
+make dev-services
 ```
+
+The goose migration files in `internal/db/migrations` are for operators who manage the schema themselves. Create a new one with `make migrate-create name=add_new_table` (needs the `goose` binary). The `make migrate` and `make migrate-down` targets call a `migrate` subcommand that the daemon does not have, so use goose directly:
+
+```bash
+goose -dir internal/db/migrations postgres "$DATABASE_URL" up
+```
+
+See [Database Schema](../architecture/database.md) before mixing the two approaches.
 
 ## Testing
 
-### Unit Tests
-
 ```bash
-make test
-
-# With coverage
-make test-coverage
+make test            # fast, no Docker
+go test ./...        # also runs the PostgreSQL and Redis tests, which need Docker
 ```
 
-### Integration Tests
-
-```bash
-# Requires running services
-make test-integration
-```
-
-### E2E Tests
-
-```bash
-# Start services first
-make dev
-
-# In another terminal
-make test-e2e
-```
+See [Testing](testing.md) for what each suite covers.
 
 ## Debugging
-
-### VS Code
-
-Launch configuration is provided in `.vscode/launch.json`:
-
-```json
-{
-  "version": "0.2.0",
-  "configurations": [
-    {
-      "name": "Launch Server",
-      "type": "go",
-      "request": "launch",
-      "mode": "debug",
-      "program": "${workspaceFolder}/cmd/mcp-notify"
-    }
-  ]
-}
-```
-
-### Delve
 
 ```bash
 dlv debug ./cmd/mcp-notify
@@ -196,47 +141,14 @@ dlv debug ./cmd/mcp-notify
 
 ## Documentation
 
-### Serve Locally
-
 ```bash
-# Install mkdocs
-pip install mkdocs-material
-
-# Serve
-mkdocs serve
+pip install 'mkdocs-material[imaging]' mkdocs-minify-plugin \
+  mkdocs-git-revision-date-localized-plugin mkdocs-git-committers-plugin-2
+GIT_COMMITTERS_ENABLED=false mkdocs serve
 ```
 
-### Build
-
-```bash
-mkdocs build
-```
+[Docs Deployment](docs-deployment.md) has the full build and publishing steps.
 
 ## Git Workflow
 
-### Branch Naming
-
-- `feature/` - New features
-- `fix/` - Bug fixes
-- `docs/` - Documentation
-- `refactor/` - Code refactoring
-
-### Commit Messages
-
-Follow [Conventional Commits](https://www.conventionalcommits.org/):
-
-```
-feat: add telegram notification channel
-fix: resolve race condition in poller
-docs: update installation guide
-refactor: simplify diff engine logic
-```
-
-### Pull Request Process
-
-1. Create feature branch from `main`
-2. Make changes with tests
-3. Run `make lint test`
-4. Push and create PR
-5. Wait for CI and review
-6. Squash and merge
+Branch from `main` with a descriptive name (`fix/...`, `feat/...`, `docs/...`). Commit messages follow [Code Style](code-style.md#commit-messages). The pull request checklist is in [Pull Requests](pull-requests.md).

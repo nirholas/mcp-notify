@@ -1,349 +1,67 @@
 ---
 title: Architecture
-description: System architecture and design of MCP Notify
+description: How the MCP Notify daemon, CLI, MCP server and dashboard fit together, checked against the code
 icon: material/sitemap
 ---
 
 # Architecture
 
-Technical architecture and design decisions for MCP Notify.
+MCP Notify watches the MCP Registry, stores every change it sees, and tells subscribers about the changes that match their filters. This page is a map of the code. Each claim here was checked against the source tree.
 
-## System Overview
+## Binaries
 
-```mermaid
-graph TB
-    subgraph External
-        R[MCP Registry]
-        U[Users]
-        N[Notification Channels]
-    end
-    
-    subgraph MCP Notify
-        subgraph API Layer
-            HTTP[HTTP Server]
-            MW[Middleware]
-        end
-        
-        subgraph Core Services
-            P[Poller]
-            D[Diff Engine]
-            S[Subscription Manager]
-            NO[Notifier Dispatcher]
-        end
-        
-        subgraph Data Layer
-            PG[(PostgreSQL)]
-            RD[(Redis)]
-        end
-        
-        subgraph MCP Interface
-            MCP[MCP Server]
-        end
-    end
-    
-    R -->|Poll| P
-    P -->|Changes| D
-    D -->|Diffs| S
-    S -->|Match| NO
-    NO -->|Send| N
-    
-    U -->|HTTP| HTTP
-    HTTP --> MW
-    MW --> S
-    
-    S --> PG
-    P --> RD
-    
-    MCP -->|Query| PG
-```
+| Binary | Source | What it does |
+|--------|--------|--------------|
+| `mcp-notify` | `cmd/mcp-notify` | The daemon: poller, REST API, digest scheduler and optional metrics server in one process |
+| `mcp-notify-cli` | `cmd/mcp-notify-cli` | A cobra CLI that calls the REST API through `pkg/client` |
+| `mcp-notify-mcp` | `cmd/mcp-notify-mcp` | A stdio MCP server with four read-only tools: `search_servers`, `get_server`, `list_servers`, `get_stats`. It talks to the registry directly (`MCP_WATCH_REGISTRY_URL` overrides the URL) and does not need the daemon |
 
-## Components
+The dashboard in `web/dashboard` is a separate React app that calls the daemon's REST API.
 
-### Poller
+## Inside the daemon
 
-The poller fetches the MCP Registry at configurable intervals.
-
-```go
-type Poller struct {
-    interval time.Duration
-    client   *registry.Client
-    cache    *redis.Client
-}
-```
-
-**Responsibilities:**
-
-- Fetch registry data on schedule
-- Store snapshots for diffing
-- Detect network failures and retry
-
-### Diff Engine
-
-Compares registry snapshots to detect changes.
-
-```go
-type DiffEngine struct {
-    storage Storage
-}
-
-type Change struct {
-    Type       ChangeType  // New, Updated, Removed
-    ServerName string
-    OldData    *Server
-    NewData    *Server
-    Fields     []FieldDiff
-}
-```
-
-**Change Detection:**
-
-| Change Type | Detection Method |
-|-------------|------------------|
-| New Server | Present in new, absent in old |
-| Removed Server | Present in old, absent in new |
-| Updated Server | Deep comparison of fields |
-
-### Subscription Manager
-
-Manages user subscriptions and matches changes.
-
-```go
-type SubscriptionManager struct {
-    db      *postgres.Client
-    matcher PatternMatcher
-}
-
-type Subscription struct {
-    ID            string
-    UserID        string
-    ServerPattern string    // Glob pattern
-    NotifyOn      []ChangeType
-    Channels      []Channel
-    Active        bool
-}
-```
-
-**Pattern Matching:**
-
-- Glob patterns: `claude-*`, `*-database`, `filesystem`
-- Regex patterns: `^(claude|anthropic)-.*$`
-- Exact match: `filesystem`
-
-### Notifier Dispatcher
-
-Routes notifications to configured channels.
+`cmd/mcp-notify/main.go` loads configuration, opens PostgreSQL, optionally opens Redis, builds the pieces below and runs them in one `errgroup`. If any component returns an error the whole process shuts down.
 
 ```mermaid
 graph LR
-    D[Dispatcher] --> S[Slack Sender]
-    D --> DC[Discord Sender]
-    D --> E[Email Sender]
-    D --> T[Telegram Sender]
-    D --> MS[Teams Sender]
-    D --> W[Webhook Sender]
-    D --> R[RSS Generator]
+    R[MCP Registry] -->|ListServers| P[Poller]
+    P --> D[Diff engine]
+    D -->|changes| DB[(PostgreSQL)]
+    D -->|filtered per subscription| N[Dispatcher]
+    N --> S[Senders]
+    S --> C[Discord, Slack, email, webhook, Telegram, Teams]
+    U[Users, CLI, dashboard] -->|REST| A[API server]
+    A --> DB
+    A -->|POST /subscriptions/id/test| N
+    SCH[Digest scheduler] --> DB
 ```
 
-Each sender implements the `Sender` interface:
+| Package | Responsibility |
+|---------|----------------|
+| `internal/registry` | HTTP client for the registry, with cursor pagination |
+| `internal/poller` | Poll loop, snapshot handling, fan-out to subscriptions |
+| `internal/diff` | Snapshot hashing, comparison, and subscription filter matching |
+| `internal/subscription` | Subscription manager used by the API and the poller |
+| `internal/notifier` | The dispatcher and one sender per channel type |
+| `internal/api` | chi router, handlers and middleware |
+| `internal/scheduler` | Cron jobs for digests and snapshot cleanup |
+| `internal/db` | PostgreSQL and Redis access, plus the SQL migrations |
+| `internal/config` | Viper-based configuration with the `MCP_WATCH_` environment prefix |
+| `internal/telemetry` | OpenTelemetry setup and the optional Prometheus metrics server |
+| `pkg/types`, `pkg/client` | Public types and the Go client |
 
-```go
-type Sender interface {
-    Send(ctx context.Context, notification Notification) error
-    Type() string
-}
-```
+## Authentication
 
-### API Server
+There are no user accounts. Creating a subscription returns an API key (`mcpw_` followed by 64 hex characters) exactly once. The database stores only its SHA-256 hash and the last four characters. Send the key as `Authorization: Bearer`, `X-API-Key` or `?api_key=`. A key unlocks its own subscription and nothing else, which is why `GET /api/v1/subscriptions` returns only the caller's subscription.
 
-RESTful HTTP API built with Go's standard library.
+## What is deliberately simple
 
-**Middleware Stack:**
+- The poller keeps the previous snapshot in memory. After a restart the first poll is a new baseline, so changes that happened while the daemon was down are not announced.
+- Redis is optional. The daemon connects when `redis.url` is set and continues without it if the connection fails. The router's rate limit is an in-process per-IP limiter (100 requests per minute) and does not use Redis.
+- The daemon creates its tables on startup. See [Database Schema](database.md).
 
-```
-Request → Logging → Auth → RateLimit → Handler → Response
-```
+## Read next
 
-| Middleware | Purpose |
-|------------|---------|
-| Logging | Request/response logging |
-| Auth | API key validation |
-| RateLimit | Request throttling |
-
-### MCP Server
-
-Implements the Model Context Protocol for AI assistant integration.
-
-```go
-type MCPServer struct {
-    sdk *mcp.Server
-    db  *postgres.Client
-}
-```
-
-**Transport:** stdio (standard input/output)
-
-**Tools Provided:**
-
-- `search_servers` - Search by keyword
-- `get_server` - Get server details
-- `list_servers` - List all servers
-- `get_stats` - Registry statistics
-
-## Data Flow
-
-### Subscription Creation
-
-```mermaid
-sequenceDiagram
-    participant U as User
-    participant A as API
-    participant V as Validator
-    participant D as Database
-    
-    U->>A: POST /subscriptions
-    A->>V: Validate request
-    V-->>A: Valid
-    A->>D: Insert subscription
-    D-->>A: Created
-    A-->>U: 201 + subscription
-```
-
-### Change Detection & Notification
-
-```mermaid
-sequenceDiagram
-    participant P as Poller
-    participant R as Registry
-    participant D as Diff Engine
-    participant S as Sub Manager
-    participant N as Notifier
-    participant C as Channels
-    
-    P->>R: Fetch registry
-    R-->>P: Server list
-    P->>D: Compare with previous
-    D-->>P: Changes detected
-    P->>S: Get matching subs
-    S-->>P: Subscriptions
-    P->>N: Dispatch notifications
-    N->>C: Send to channels
-```
-
-## Database Schema
-
-### Core Tables
-
-```mermaid
-erDiagram
-    users ||--o{ subscriptions : has
-    subscriptions ||--o{ channels : has
-    subscriptions ||--o{ notifications : receives
-    servers ||--o{ changes : has
-    
-    users {
-        uuid id PK
-        string email
-        string api_key
-        timestamp created_at
-    }
-    
-    subscriptions {
-        uuid id PK
-        uuid user_id FK
-        string server_pattern
-        array notify_on
-        boolean active
-    }
-    
-    channels {
-        uuid id PK
-        uuid subscription_id FK
-        string type
-        jsonb config
-    }
-    
-    servers {
-        uuid id PK
-        string name
-        string version
-        jsonb metadata
-        timestamp last_seen
-    }
-    
-    changes {
-        uuid id PK
-        uuid server_id FK
-        string change_type
-        jsonb diff
-        timestamp detected_at
-    }
-```
-
-## Caching Strategy
-
-### Redis Usage
-
-| Key Pattern | Data | TTL |
-|-------------|------|-----|
-| `registry:snapshot` | Latest registry | 5m |
-| `registry:hash` | Content hash | 5m |
-| `server:{name}` | Server details | 1h |
-| `ratelimit:{ip}` | Request count | 1m |
-
-### Cache Invalidation
-
-- Snapshot cache invalidated on new poll
-- Server cache invalidated on change detection
-- Rate limit counters auto-expire
-
-## Scalability
-
-### Horizontal Scaling
-
-```mermaid
-graph TB
-    LB[Load Balancer]
-    
-    subgraph App Servers
-        A1[Instance 1]
-        A2[Instance 2]
-        A3[Instance 3]
-    end
-    
-    LB --> A1 & A2 & A3
-    
-    A1 & A2 & A3 --> PG[(PostgreSQL Primary)]
-    A1 & A2 & A3 --> RD[(Redis Cluster)]
-    
-    PG --> PGR[(PostgreSQL Replica)]
-```
-
-### Considerations
-
-- **Poller**: Only one instance should poll (use leader election)
-- **API**: Stateless, can scale horizontally
-- **Notifier**: Queue-based for reliability
-
-## Security
-
-### Authentication
-
-```
-Authorization: Bearer <api-key>
-```
-
-API keys are hashed with bcrypt and stored in PostgreSQL.
-
-### Rate Limiting
-
-| Endpoint | Limit |
-|----------|-------|
-| `/api/*` | 100/min |
-| `/auth/*` | 10/min |
-| `/webhooks/*` | 1000/min |
-
-### Data Protection
-
-- Webhook URLs encrypted at rest
-- API keys hashed
-- TLS required in production
+- [System Design](system-design.md): the poll cycle and the request path step by step
+- [Database Schema](database.md): the tables and how they are created
+- [Notification Flow](notifications.md): dispatching, delivery tracking and the pieces that are not wired in yet
