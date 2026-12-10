@@ -62,7 +62,7 @@ The server applies one global limit of 100 requests per minute per client IP. Re
 
 | Method | Path | Description |
 |--------|------|-------------|
-| GET | `/health` | Database and registry status. Returns 200 with `"status": "healthy"`, or 503 when degraded |
+| GET | `/health` | Database and registry status (the registry is probed at its `/v0/health`). Returns 200 with `"status": "healthy"`, or 503 when degraded |
 | GET | `/ready` | Readiness. Returns 200 `{"status":"ready"}` when the database answers, else 503 |
 
 ### Subscriptions

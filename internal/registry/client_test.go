@@ -205,3 +205,31 @@ func TestSearchServersAsksTheRegistryToMatchNames(t *testing.T) {
 	assert.Equal(t, []string{"notes"}, (*seen)[0].query["search"])
 	assert.Equal(t, []string{"latest"}, (*seen)[0].query["version"])
 }
+
+// The live registry answers GET /v0/health with 200 and has no /health route
+// (verified against https://registry.modelcontextprotocol.io on 2026-12-10), so
+// the probe has to ask for the former.
+func TestHealthCheckAsksTheRegistryForV0Health(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v0/health" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"status":"ok"}`))
+	}))
+	t.Cleanup(srv.Close)
+	client := NewClient(config.RegistryConfig{URL: srv.URL, Timeout: 5 * time.Second, UserAgent: "mcp-notify-test"})
+
+	assert.NoError(t, client.HealthCheck(context.Background()))
+}
+
+func TestHealthCheckFailsWhenTheRegistryIsDown(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "down", http.StatusServiceUnavailable)
+	}))
+	t.Cleanup(srv.Close)
+	client := NewClient(config.RegistryConfig{URL: srv.URL, Timeout: 5 * time.Second, UserAgent: "mcp-notify-test"})
+
+	assert.Error(t, client.HealthCheck(context.Background()))
+}

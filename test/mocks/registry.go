@@ -113,7 +113,7 @@ func (m *MockRegistryServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch r.URL.Path {
 	case "/v0/servers":
 		m.handleListServers(w, r)
-	case "/health":
+	case "/v0/health":
 		m.handleHealth(w, r)
 	default:
 		http.NotFound(w, r)

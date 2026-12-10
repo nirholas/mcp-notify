@@ -393,12 +393,13 @@ func (c *Client) GetServersUpdatedSince(ctx context.Context, since time.Time) ([
 	return allServers, nil
 }
 
-// HealthCheck checks if the registry is reachable.
+// HealthCheck checks if the registry is reachable. The MCP Registry serves its
+// health route under /v0.
 func (c *Client) HealthCheck(ctx context.Context) error {
 	ctx, span := tracer.Start(ctx, "HealthCheck")
 	defer span.End()
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+"/health", nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+"/v0/health", nil)
 	if err != nil {
 		return fmt.Errorf("failed to create request: %w", err)
 	}
