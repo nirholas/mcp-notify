@@ -122,7 +122,7 @@ The goose files in `internal/db/migrations` are the only description of the sche
 make migrate                              # apply pending files
 make migrate-status                       # show what is applied
 make migrate-down                         # roll back the last file
-make migrate-create name=add_new_table    # new numbered file with Up and Down sections
+make migrate-create name=add_new_table    # next numbered file (005_add_new_table.sql) with Up and Down sections
 ```
 
 See [Database Schema](../architecture/database.md) for the rules every new file has to follow.

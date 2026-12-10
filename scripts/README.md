@@ -26,9 +26,11 @@ make migrate
 make migrate-status
 make migrate-down
 
-# Create a new migration file
+# Create the next migration file (for example 005_add_new_table.sql)
 make migrate-create name=add_new_table
 ```
+
+`migrate-create.sh` is what that target runs. It takes the next number in the width of the existing files and writes the goose template.
 
 ### Build
 

@@ -187,7 +187,7 @@ migrate-status: ## Show which migrations the database in DATABASE_URL has applie
 
 migrate-create: ## Create a new migration (usage: make migrate-create name=migration_name)
 	@test -n "$(name)" || { echo "usage: make migrate-create name=migration_name"; exit 1; }
-	$(GOOSE) -dir $(MIGRATIONS_DIR) -s create $(name) sql
+	@sh scripts/migrate-create.sh $(MIGRATIONS_DIR) $(name)
 
 ## Utility targets
 

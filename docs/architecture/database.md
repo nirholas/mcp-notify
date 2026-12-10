@@ -30,7 +30,7 @@ A database that an earlier version of the daemon created (it used to build its o
 | `003_add_digest_tracking.sql` | Digest bookkeeping tables that no code used. Removed again by `004` |
 | `004_align_schema_with_the_daemon.sql` | Allows `dead_letter` notifications and the `telegram` and `teams` channel types, aligns databases from the old start-up code, drops the unused digest tables |
 
-To change the schema, add a file with `make migrate-create name=add_something`, write the `Up` and `Down` sections, and run `go test ./internal/db/`. The tests apply every file, roll all of them back and apply them again.
+To change the schema, add a file with `make migrate-create name=add_something` (it takes the next number, in the same width as the existing files, and writes the goose template), write the `Up` and `Down` sections, and run `go test ./internal/db/`. The tests apply every file, roll all of them back and apply them again.
 
 ## Tables
 
