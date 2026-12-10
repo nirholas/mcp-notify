@@ -58,7 +58,7 @@ There are no user accounts. Creating a subscription returns an API key (`mcpw_` 
 
 - The poller keeps the previous snapshot in memory. After a restart the first poll is a new baseline, so changes that happened while the daemon was down are not announced.
 - Redis is optional. The daemon connects when `redis.url` is set and continues without it if the connection fails. The router's rate limit is an in-process per-IP limiter (100 requests per minute) and does not use Redis.
-- The daemon creates its tables on startup. See [Database Schema](database.md).
+- The daemon applies its goose migration files on startup. See [Database Schema](database.md).
 
 ## Read next
 

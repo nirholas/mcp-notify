@@ -19,8 +19,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Email digests are delivered. The scheduler's digest job only logged and the poller kept emailing every change to digest channels. Hourly, daily and weekly channels now receive one email per run with the window's changes that match the subscription's filters (the filter step was a pass-through), and the poller no longer sends them each change. The digest HTML template also failed to render for every digest (its `truncate` helper took its arguments in the wrong order), which is fixed.
 - `digest` values other than `immediate`, `hourly`, `daily` and `weekly` are rejected with 400 on create and update. They used to be stored and then never sent.
 
+### Changed
+
+- The goose files in `internal/db/migrations` are now the only description of the schema, and the daemon applies them on every start (with an advisory lock, so two daemons starting together take turns). It used to create its own tables with different rules, so a database built from the files rejected `dead_letter` notifications and `telegram` and `teams` channels. Migration `004` fixes the files and upgrades databases created by the old start-up code in place; a test compares an upgraded database with a fresh one column by column.
+- `make migrate` and `make migrate-down` work. They called a `migrate` subcommand the daemon never had; they now run the `goose` command at the version pinned in `go.mod` against `DATABASE_URL`. New: `make migrate-status`. `make migrate-create` numbers files in sequence.
+
 ### Removed
 
+- The `digest_batches` and `digest_items` tables and the `subscriptions.last_digest_*` columns from migration `003`. No code used them (digests are sent from fixed time windows). Migration `004` drops them and its rollback recreates them empty.
+- The daemon's hand-written `ensureTables`, and the test helpers `StartPostgresWithMigrations` and `RunMigrations`, whose body did nothing.
 - Dead code in the notifier: `NotificationBatcher`, `DispatchBatch`, `DispatchBatchByChannel`, `DispatchWithCircuitBreaker`, the in-memory retry queue (`EnqueueRetry`, `GetRetryQueueSize`, `ClearRetryQueue`) and `ResetCircuitBreaker`. None was called by the daemon.
 
 - `mcp-notify-cli subscriptions pause`, `resume` and `logs` called routes the daemon does not have. They now call `POST /subscriptions/{id}/pause`, `POST /subscriptions/{id}/resume` and `GET /subscriptions/{id}/notifications`, with end-to-end tests that run the built CLI against the real API and store.

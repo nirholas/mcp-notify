@@ -395,15 +395,14 @@ GRANT ALL PRIVILEGES ON DATABASE mcpwatch TO mcpwatch;
 
 ### Run Migrations
 
-```bash
-# Using the application
-./mcp-notify migrate up
+The daemon applies its migrations on every start, so this step is optional. To run them separately from a checkout:
 
-# Or manually
-psql -U mcpwatch -d mcpwatch -f internal/db/migrations/001_initial_schema.sql
-psql -U mcpwatch -d mcpwatch -f internal/db/migrations/002_add_indexes.sql
-psql -U mcpwatch -d mcpwatch -f internal/db/migrations/003_add_digest_tracking.sql
+```bash
+export DATABASE_URL="postgres://mcpwatch:your-password@localhost:5432/mcpwatch?sslmode=disable"
+make migrate
 ```
+
+Do not apply the `.sql` files with `psql`: they carry goose `Up` and `Down` sections and goose records which ones have run.
 
 ### Connection Pooling (PgBouncer)
 

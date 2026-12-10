@@ -44,7 +44,7 @@ cp config.example.yaml config.yaml
 make dev               # go run ./cmd/mcp-notify/main.go --config config.yaml
 ```
 
-The daemon reads `config.yaml` from the working directory (also `/app/`, `/etc/mcp-notify/` and `$HOME/.mcp-notify/`) and `MCP_WATCH_*` environment variables. It creates its own tables on startup, so there is no separate migration step. `make dev` does not hot reload.
+The daemon reads `config.yaml` from the working directory (also `/app/`, `/etc/mcp-notify/` and `$HOME/.mcp-notify/`) and `MCP_WATCH_*` environment variables. It applies its database migrations on startup, so there is no separate migration step. `make dev` does not hot reload.
 
 ## Project Structure
 
@@ -109,20 +109,23 @@ Check `docker-compose.yaml` for the credentials the local PostgreSQL container u
 
 ## Database
 
-The daemon runs `CREATE TABLE IF NOT EXISTS` for its tables every time it starts. To start over, remove the volume:
+The daemon applies the goose files in `internal/db/migrations` every time it starts. To start over, remove the volume:
 
 ```bash
 docker compose down -v
 make dev-services
 ```
 
-The goose migration files in `internal/db/migrations` are for operators who manage the schema themselves. Create a new one with `make migrate-create name=add_new_table` (needs the `goose` binary). The `make migrate` and `make migrate-down` targets call a `migrate` subcommand that the daemon does not have, so use goose directly:
+The goose files in `internal/db/migrations` are the only description of the schema. To work with them by hand, set `DATABASE_URL` and use the Makefile (it runs `goose` at the version pinned in `go.mod`, nothing to install):
 
 ```bash
-goose -dir internal/db/migrations postgres "$DATABASE_URL" up
+make migrate                              # apply pending files
+make migrate-status                       # show what is applied
+make migrate-down                         # roll back the last file
+make migrate-create name=add_new_table    # new numbered file with Up and Down sections
 ```
 
-See [Database Schema](../architecture/database.md) before mixing the two approaches.
+See [Database Schema](../architecture/database.md) for the rules every new file has to follow.
 
 ## Testing
 

@@ -104,25 +104,3 @@ func StartRedis(t *testing.T) (*RedisContainer, func()) {
 		URL:       url,
 	}, cleanup
 }
-
-// StartPostgresWithMigrations starts PostgreSQL and runs migrations.
-func StartPostgresWithMigrations(t *testing.T, migrationsPath string) (*PostgresContainer, func()) {
-	t.Helper()
-
-	pg, cleanup := StartPostgres(t)
-
-	// Run migrations
-	if err := RunMigrations(pg.URL, migrationsPath); err != nil {
-		cleanup()
-		t.Fatalf("Failed to run migrations: %v", err)
-	}
-
-	return pg, cleanup
-}
-
-// RunMigrations executes SQL migration files.
-func RunMigrations(dbURL string, migrationsPath string) error {
-	// Note: In production, use a proper migration tool like golang-migrate
-	// This is a simplified version for testing
-	return nil
-}

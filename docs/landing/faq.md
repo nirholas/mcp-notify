@@ -126,7 +126,7 @@ A digest is one email with the matching changes of the last hour, day or week. O
 ### What are the system requirements?
 
 Required:
-- PostgreSQL (the daemon creates its tables on startup)
+- PostgreSQL (the daemon applies its migrations on startup)
 
 Optional:
 - Redis, used as a cache. If `MCP_WATCH_REDIS_URL` is unset or unreachable, the daemon logs a warning and continues without it.
@@ -157,7 +157,7 @@ The bundled `docker-compose.yaml` uses user `mcp` and database `mcp_watch`. Redi
 
 ### How do I run database migrations?
 
-On every start the daemon creates any missing tables and indexes (`CREATE TABLE IF NOT EXISTS`). It never alters an existing table, and there is no separate migrate command. The files in `internal/db/migrations` are for running with `goose` yourself, and a database should use one path or the other. See [Database](../architecture/database.md).
+You do not have to. On every start the daemon applies the goose files in `internal/db/migrations`, and a database created by an older version is upgraded in place. The daemon has no `migrate` subcommand. To apply, check or roll back migrations from a checkout, set `DATABASE_URL` and run `make migrate`, `make migrate-status` or `make migrate-down`. See [Database](../architecture/database.md).
 
 ---
 

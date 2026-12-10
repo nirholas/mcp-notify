@@ -202,7 +202,7 @@ CREATE USER mcpwatch WITH PASSWORD 'your-password';
 GRANT ALL PRIVILEGES ON DATABASE mcpwatch TO mcpwatch;
 ```
 
-On every start the daemon creates any missing tables and indexes (`CREATE TABLE IF NOT EXISTS`). It does not alter existing tables. See [database](../architecture/database.md) before mixing this with the goose migration files.
+On every start the daemon applies the goose migration files embedded in the binary, so there is no separate migration step. A database created by an older version is upgraded in place. To apply them yourself, for example from a deploy job, run `make migrate` with `DATABASE_URL` set. See [database](../architecture/database.md).
 
 ### Redis
 

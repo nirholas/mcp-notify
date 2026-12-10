@@ -167,17 +167,27 @@ docker-logs: ## View service logs
 
 ## Database targets
 
-migrate: ## Run database migrations
-	@echo "Running migrations..."
-	$(GOCMD) run $(CMD_DIR)/mcp-notify/main.go migrate up
+# The goose command line applies the same files the daemon applies on start-up
+# (internal/db/migrations). It is run through "go run" at the version pinned in
+# go.mod, so nothing has to be installed. DATABASE_URL is a normal Postgres URL.
+GOOSE=$(GOCMD) run github.com/pressly/goose/v3/cmd/goose@v3.21.1
+MIGRATIONS_DIR=internal/db/migrations
 
-migrate-down: ## Rollback last migration
-	@echo "Rolling back migration..."
-	$(GOCMD) run $(CMD_DIR)/mcp-notify/main.go migrate down
+migrate: ## Apply pending migrations to the database in DATABASE_URL
+	@test -n "$$DATABASE_URL" || { echo "DATABASE_URL is not set"; exit 1; }
+	$(GOOSE) -dir $(MIGRATIONS_DIR) postgres "$$DATABASE_URL" up
+
+migrate-down: ## Roll back the last migration on the database in DATABASE_URL
+	@test -n "$$DATABASE_URL" || { echo "DATABASE_URL is not set"; exit 1; }
+	$(GOOSE) -dir $(MIGRATIONS_DIR) postgres "$$DATABASE_URL" down
+
+migrate-status: ## Show which migrations the database in DATABASE_URL has applied
+	@test -n "$$DATABASE_URL" || { echo "DATABASE_URL is not set"; exit 1; }
+	$(GOOSE) -dir $(MIGRATIONS_DIR) postgres "$$DATABASE_URL" status
 
 migrate-create: ## Create a new migration (usage: make migrate-create name=migration_name)
-	@echo "Creating migration: $(name)"
-	goose -dir internal/db/migrations create $(name) sql
+	@test -n "$(name)" || { echo "usage: make migrate-create name=migration_name"; exit 1; }
+	$(GOOSE) -dir $(MIGRATIONS_DIR) -s create $(name) sql
 
 ## Utility targets
 

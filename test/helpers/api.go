@@ -147,6 +147,24 @@ func (e *APIEnv) SeedChange(t *testing.T, serverName, description string, kind t
 	return change
 }
 
+// NewDatabaseURL creates an empty database inside the shared Postgres
+// container and returns its connection URL. Nothing has been migrated in it, so
+// it is the starting point for tests of the schema itself. The container is
+// shared like the one behind StartAPI, so call StopShared from TestMain.
+//
+// With -short the test is skipped, because Docker is required.
+func NewDatabaseURL(t *testing.T) string {
+	t.Helper()
+	if testing.Short() {
+		t.Skip("needs Docker for Postgres; skipped with -short")
+	}
+	pg := acquirePostgres(t)
+	t.Cleanup(releasePostgres)
+	name := "t_" + uuid.NewString()[:8]
+	createDatabase(t, pg, name)
+	return swapDatabase(pg.URL, name)
+}
+
 func acquirePostgres(t *testing.T) *PostgresContainer {
 	t.Helper()
 	sharedMu.Lock()

@@ -6,12 +6,15 @@ import (
 	"embed"
 	"encoding/json"
 	"fmt"
+	"io/fs"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
+	"github.com/pressly/goose/v3/lock"
 	"github.com/rs/zerolog/log"
 
 	"github.com/nirholas/mcp-notify/internal/config"
@@ -65,119 +68,42 @@ func (db *PostgresDB) Ping(ctx context.Context) error {
 	return db.pool.Ping(ctx)
 }
 
-// Migrate runs database migrations.
+// Migrate brings the schema up to date by applying the goose files embedded
+// from internal/db/migrations. They are the only description of the schema:
+// the daemon runs them on every start, and the goose command line applies the
+// same files (make migrate). A session-level advisory lock makes two daemons
+// that start together take turns instead of racing.
+//
+// A database created by an older daemon, which built its tables on start-up and
+// recorded no version, is adopted: the first file only creates what is missing
+// and the later ones bring its constraints in line.
 func (db *PostgresDB) Migrate(ctx context.Context) error {
-	goose.SetBaseFS(embedMigrations)
-
-	conn, err := db.pool.Acquire(ctx)
+	files, err := fs.Sub(embedMigrations, "migrations")
 	if err != nil {
-		return fmt.Errorf("failed to acquire connection: %w", err)
+		return fmt.Errorf("open embedded migrations: %w", err)
 	}
-	defer conn.Release()
 
-	// Get underlying *sql.DB for goose
-	// Note: This requires converting pgx connection to database/sql
-	// For now, we'll use pgx directly for migrations
+	sqlDB := stdlib.OpenDBFromPool(db.pool)
+	defer sqlDB.Close()
+
+	locker, err := lock.NewPostgresSessionLocker()
+	if err != nil {
+		return fmt.Errorf("create migration lock: %w", err)
+	}
+	provider, err := goose.NewProvider(goose.DialectPostgres, sqlDB, files, goose.WithSessionLocker(locker))
+	if err != nil {
+		return fmt.Errorf("create migration provider: %w", err)
+	}
 
 	log.Info().Msg("Running database migrations...")
-
-	// Note: goose migrations are available in internal/db/migrations/ for production deployments.
-	// This method uses ensureTables() for development simplicity.
-	// For production, run migrations separately via: goose -dir internal/db/migrations postgres "$DATABASE_URL" up
-
-	if err := db.ensureTables(ctx); err != nil {
-		return fmt.Errorf("failed to ensure tables: %w", err)
+	applied, err := provider.Up(ctx)
+	if err != nil {
+		return fmt.Errorf("apply migrations: %w", err)
 	}
-
-	log.Info().Msg("Database migrations completed")
-	return nil
-}
-
-func (db *PostgresDB) ensureTables(ctx context.Context) error {
-	// Create tables if they don't exist
-	// This is a simplified version - production should use proper migrations
-
-	queries := []string{
-		`CREATE TABLE IF NOT EXISTS snapshots (
-			id UUID PRIMARY KEY,
-			timestamp TIMESTAMPTZ NOT NULL,
-			server_count INTEGER NOT NULL,
-			hash TEXT NOT NULL,
-			servers_data JSONB,
-			created_at TIMESTAMPTZ DEFAULT NOW()
-		)`,
-		`CREATE INDEX IF NOT EXISTS idx_snapshots_timestamp ON snapshots(timestamp DESC)`,
-
-		`CREATE TABLE IF NOT EXISTS changes (
-			id UUID PRIMARY KEY,
-			snapshot_id UUID REFERENCES snapshots(id),
-			server_name TEXT NOT NULL,
-			change_type TEXT NOT NULL,
-			previous_version TEXT,
-			new_version TEXT,
-			field_changes JSONB,
-			server_data JSONB,
-			previous_server_data JSONB,
-			detected_at TIMESTAMPTZ NOT NULL,
-			created_at TIMESTAMPTZ DEFAULT NOW()
-		)`,
-		`CREATE INDEX IF NOT EXISTS idx_changes_detected_at ON changes(detected_at DESC)`,
-		`CREATE INDEX IF NOT EXISTS idx_changes_server_name ON changes(server_name)`,
-
-		`CREATE TABLE IF NOT EXISTS subscriptions (
-			id UUID PRIMARY KEY,
-			name TEXT NOT NULL,
-			description TEXT,
-			filters JSONB NOT NULL DEFAULT '{}',
-			status TEXT NOT NULL DEFAULT 'active',
-			api_key_hash TEXT,
-			api_key_hint TEXT,
-			notification_count INTEGER DEFAULT 0,
-			last_reset TIMESTAMPTZ DEFAULT NOW(),
-			last_notified TIMESTAMPTZ,
-			created_at TIMESTAMPTZ DEFAULT NOW(),
-			updated_at TIMESTAMPTZ DEFAULT NOW()
-		)`,
-		`CREATE INDEX IF NOT EXISTS idx_subscriptions_status ON subscriptions(status)`,
-		`CREATE INDEX IF NOT EXISTS idx_subscriptions_api_key ON subscriptions(api_key_hash)`,
-
-		`CREATE TABLE IF NOT EXISTS channels (
-			id UUID PRIMARY KEY,
-			subscription_id UUID REFERENCES subscriptions(id) ON DELETE CASCADE,
-			type TEXT NOT NULL,
-			config JSONB NOT NULL DEFAULT '{}',
-			enabled BOOLEAN DEFAULT true,
-			success_count INTEGER DEFAULT 0,
-			failure_count INTEGER DEFAULT 0,
-			last_success TIMESTAMPTZ,
-			last_failure TIMESTAMPTZ,
-			last_error TEXT,
-			created_at TIMESTAMPTZ DEFAULT NOW()
-		)`,
-		`CREATE INDEX IF NOT EXISTS idx_channels_subscription ON channels(subscription_id)`,
-
-		`CREATE TABLE IF NOT EXISTS notifications (
-			id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-			subscription_id UUID REFERENCES subscriptions(id) ON DELETE CASCADE,
-			channel_id UUID REFERENCES channels(id) ON DELETE CASCADE,
-			change_id UUID REFERENCES changes(id),
-			status TEXT NOT NULL DEFAULT 'pending',
-			attempts INTEGER DEFAULT 0,
-			next_retry TIMESTAMPTZ,
-			sent_at TIMESTAMPTZ,
-			error TEXT,
-			created_at TIMESTAMPTZ DEFAULT NOW()
-		)`,
-		`CREATE INDEX IF NOT EXISTS idx_notifications_status ON notifications(status)`,
-		`CREATE INDEX IF NOT EXISTS idx_notifications_subscription ON notifications(subscription_id)`,
+	for _, result := range applied {
+		log.Info().Str("migration", result.Source.Path).Dur("took", result.Duration).Msg("Applied migration")
 	}
-
-	for _, query := range queries {
-		if _, err := db.pool.Exec(ctx, query); err != nil {
-			return fmt.Errorf("failed to execute query: %w", err)
-		}
-	}
-
+	log.Info().Int("applied", len(applied)).Msg("Database migrations completed")
 	return nil
 }
 

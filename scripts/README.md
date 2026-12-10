@@ -20,8 +20,11 @@ make lint
 ### Database
 
 ```bash
-# The daemon creates its tables on startup. To manage the schema yourself:
-goose -dir internal/db/migrations postgres "$DATABASE_URL" up
+# The daemon applies the goose files in internal/db/migrations on startup.
+# To apply, inspect or roll them back yourself (DATABASE_URL must be set):
+make migrate
+make migrate-status
+make migrate-down
 
 # Create a new migration file
 make migrate-create name=add_new_table

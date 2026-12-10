@@ -129,20 +129,14 @@ curl http://localhost:8080/ready
 
 ## Database Migrations
 
-Migrations run automatically on startup. To run manually:
+Migrations run automatically on startup, and a database created by an older version is upgraded in place. The daemon has no `migrate` subcommand. To apply them separately, for example from a deploy job, use the goose command line against the files in `internal/db/migrations`, over a direct (not transaction-pooled) connection:
 
 ```bash
-mcp-notify migrate up
+export DATABASE_URL="postgres://user:pass@host:5432/mcp_watch?sslmode=disable"
+go run github.com/pressly/goose/v3/cmd/goose@v3.21.1 -dir internal/db/migrations postgres "$DATABASE_URL" up
 ```
 
-Or with Docker:
-
-```bash
-docker run --rm \
-  -e DATABASE_URL="..." \
-  ghcr.io/nirholas/mcp-notify:latest \
-  migrate up
-```
+From a checkout, `make migrate` does the same.
 
 ## Security Considerations
 
