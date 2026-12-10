@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -165,4 +166,15 @@ func TestCLISubscribeTelegramNeedsABotToken(t *testing.T) {
 	stdout, stderr, err := cli.run("subscribe", "--telegram", "12345", "--telegram-bot-token", "123456:ABC-secret")
 	require.NoError(t, err, stderr)
 	assert.Contains(t, stdout, "Subscription created")
+}
+
+// receiverCounting is a webhook receiver that counts the requests it gets.
+func receiverCounting(t *testing.T, hits *atomic.Int32) string {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(srv.Close)
+	return srv.URL
 }

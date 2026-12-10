@@ -25,12 +25,12 @@ Run `go vet ./...` before you push. `make check` runs format, vet and lint toget
 | `internal/**/*_test.go` | Unit tests next to the code: diff engine, registry client, senders, middleware, handlers | nothing |
 | `internal/api/router_test.go` | The real chi router with an in-memory database: authentication, the keyed subscription routes, feeds and the `changes` filters | nothing |
 | `internal/db/postgres_test.go`, `redis_test.go` | The database and cache code against real PostgreSQL and Redis started with testcontainers | Docker. Skipped by `-short` |
-| `test/integration` | The poller, subscriptions and notifications against a fake registry (`test/mocks`) | nothing |
-| `test/e2e` | Builds `mcp-notify-cli` and checks its help and version output. `api_test.go` exercises a self-contained stand-in HTTP server defined in that file, not the daemon's router, so it does not prove the real API behaves the same | the Go toolchain |
+| `test/integration` | The registry client, diff engine and poller against a stand-in for the external MCP Registry (`test/mocks`) | nothing |
+| `test/e2e` | The real router, subscription manager, dispatcher and PostgreSQL store started in-process by `test/helpers`: every HTTP route in `api_test.go`, and the built `mcp-notify-cli` binary driven against that API in `cli_test.go` and `cli_api_test.go`. Only the external MCP Registry is a stand-in (`helpers.StartRegistry`) | Docker and the Go toolchain. Skipped by `-short` |
 | `test/consistency` | Guards drift between repository files, for example that the Dockerfile's Go version is at least the one in `go.mod` | nothing |
 | `cmd/mcp-notify-mcp/main_test.go` | The MCP server's four tools over an in-memory transport | nothing |
 
-Shared fixtures are in `test/fixtures`, the fake registry and webhook receiver in `test/mocks`, and container helpers in `test/helpers`.
+Shared fixtures are in `test/fixtures`, the stand-in for the external registry in `test/mocks` and `test/helpers`, and container helpers in `test/helpers`.
 
 ## Writing tests
 

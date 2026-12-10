@@ -89,7 +89,11 @@ func StartAPIWith(t *testing.T, opts APIOptions) *APIEnv {
 
 	cache := db.NewNullCache()
 	mgr := subscription.NewManager(store, cache)
-	notifications := config.NotificationsConfig{AllowPrivateTargets: allowPrivateTargets}
+	notifications := config.NotificationsConfig{
+		AllowPrivateTargets: allowPrivateTargets,
+		// Webhooks are on by default in the daemon, so they are on here.
+		Webhook: config.WebhookConfig{Enabled: true, Timeout: 10 * time.Second, MaxBodySize: 1 << 20},
+	}
 	dispatcher, err := notifier.NewDispatcher(notifications, store)
 	if err != nil {
 		store.Close()
