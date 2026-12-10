@@ -1,18 +1,17 @@
-# MCP Notify 
-  
+# MCP Notify
+
+MCP Notify is a set of Go tools that watch the official MCP Registry and alert you through Discord, Slack, email, Telegram, Microsoft Teams, signed webhooks or RSS when MCP servers are added, updated or removed. It ships a CLI, an MCP server for AI assistants, a REST API daemon and a Go client.
+
 <p align="center">
-  <img src="docs/assets/logo.svg" alt="MCP Notify" width="200" /> 
+  <img src="docs/assets/logo.svg" alt="MCP Notify" width="200" />
 </p>
 
 <p align="center">
-  <strong>Real-time monitoring and notifications for the MCP Registry ecosystem.</strong>
-</p>
-<p align="center"> 
   <a href="https://go.dev/">
-    <img src="https://img.shields.io/badge/Go-1.22+-00ADD8?style=flat&logo=go" alt="Go Version" />
+    <img src="https://img.shields.io/badge/Go-1.26+-00ADD8?style=flat&logo=go" alt="Go Version" />
   </a>
   <a href="LICENSE">
-    <img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License" />
+    <img src="https://img.shields.io/badge/License-All_rights_reserved-lightgrey.svg" alt="License: all rights reserved" />
   </a>
   <a href="https://registry.modelcontextprotocol.io">
     <img src="https://img.shields.io/badge/MCP-Registry-purple" alt="MCP Registry" />
@@ -37,8 +36,6 @@
 </p>
 
 ---
-
-**Never miss an MCP update again.** MCP Notify monitors the [official MCP Registry](https://registry.modelcontextprotocol.io) for changes and delivers instant notifications through Discord, Slack, email, webhooks, and more.
 
 MCP Notify monitors the [official MCP Registry](https://registry.modelcontextprotocol.io) for changes and delivers notifications through multiple channels. Track new servers, version updates, and removals across the entire ecosystem or filter to specific namespaces and keywords.
 
@@ -70,7 +67,7 @@ MCP Notify monitors the [official MCP Registry](https://registry.modelcontextpro
 - **Go SDK**: Embed in your own applications
 - **OpenAPI Spec**: Generate clients in any language
 
-  ## 🏗️ Architecture
+## 🏗️ Architecture
 
 ```
 ┌────────────────────────────────────────────────────────────────┐
@@ -152,12 +149,16 @@ cd mcp-notify
 # Configure environment
 cp .env.example .env
 # Edit .env with your settings
+cp config.example.yaml config.yaml
 
-# Start services
+# Build the image and start the API, PostgreSQL and Redis
 docker compose up -d
 
-# Access dashboard at http://localhost:8080
+# API at http://localhost:8080 (health check: /health, OpenAPI spec: /api/docs)
 ```
+
+The React dashboard in [`web/dashboard`](web/dashboard) is a separate Vite app
+(`cd web/dashboard && npm install && npm run dev`); it is not served by the API container.
 
 ### Create a Subscription
 
@@ -219,20 +220,25 @@ make build
 
 ### Docker
 
+No prebuilt image is published yet, so build it from the Dockerfile:
+
 ```bash
-docker pull ghcr.io/nirholas/mcp-notify:latest
-docker run -p 8080:8080 -v $(pwd)/config.yaml:/app/config.yaml \
-  ghcr.io/nirholas/mcp-notify:latest
+docker build -t mcp-notify .
+docker run -p 8080:8080 \
+  -e MCP_WATCH_DATABASE_URL="postgres://user:password@host:5432/mcp_watch?sslmode=disable" \
+  mcp-notify
 ```
 
 ### Kubernetes
 
+The Helm chart lives in this repository (it is not published to a chart repository):
+
 ```bash
-helm repo add mcp-notify https://YOUR_USERNAME.github.io/mcp-notify
-helm install mcp-notify mcp-notify/mcp-notify \
-  --set config.registryUrl=https://registry.modelcontextprotocol.io \
-  --set notifications.discord.enabled=true
+helm install mcp-notify ./deploy/helm/mcp-notify
 ```
+
+Settings are in [`deploy/helm/mcp-notify/values.yaml`](deploy/helm/mcp-notify/values.yaml); see the
+[Kubernetes guide](docs/deployment/kubernetes.md).
 
 ## 🔧 Configuration
 
@@ -241,10 +247,10 @@ helm install mcp-notify mcp-notify/mcp-notify \
 | Variable | Description | Default |
 |----------|-------------|---------|
 | `MCP_WATCH_REGISTRY_URL` | MCP Registry API URL | `https://registry.modelcontextprotocol.io` |
-| `MCP_WATCH_POLL_INTERVAL` | Polling interval | `5m` |
+| `MCP_WATCH_REGISTRY_POLL_INTERVAL` | Polling interval (minimum `30s`) | `5m` |
 | `MCP_WATCH_DATABASE_URL` | PostgreSQL connection string | Required |
 | `MCP_WATCH_REDIS_URL` | Redis connection string | Optional |
-| `MCP_WATCH_API_PORT` | API server port | `8080` |
+| `MCP_WATCH_SERVER_PORT` | API server port | `8080` |
 | `MCP_WATCH_LOG_LEVEL` | Log level (debug, info, warn, error) | `info` |
 
 ### Configuration File
@@ -424,6 +430,26 @@ Configurable digest emails:
 }
 ```
 
+## ❓ FAQ
+
+**What is MCP Notify?**
+A set of Go tools that poll the official [MCP Registry](https://registry.modelcontextprotocol.io), compare each snapshot with the last one, and report servers that were added, updated or removed. You can read the changes in a terminal, ask an AI assistant about them through an MCP server, or have the daemon push them to Discord, Slack, email, Telegram, Microsoft Teams, webhooks or RSS.
+
+**Is it free? What does it cost?**
+The repository has no pricing, paid tier or hosted service of its own. You run it yourself. The source is public, but the [LICENSE](LICENSE) file reserves all rights, so ask the owner before reusing it.
+
+**Does it need an API key or a database?**
+The CLI (`mcp-notify-cli`) and the MCP server (`mcp-notify-mcp`) need neither: they read the public registry directly. The daemon (`mcp-notify`) needs PostgreSQL 15+ and optionally Redis 7+. Discord, Slack and Telegram alerts need a webhook URL or bot token that you create in those services.
+
+**How do I add it to Claude Desktop, Claude Code or Cursor?**
+Run `go install github.com/nirholas/mcp-notify/cmd/mcp-notify-mcp@latest`, then register the stdio command `mcp-notify-mcp`. In Claude Code: `claude mcp add mcp-notify -- mcp-notify-mcp`. For Claude Desktop and Cursor use the JSON snippet in [Use It From an AI Assistant](#use-it-from-an-ai-assistant-mcp-server). The server exposes four read-only tools: `search_servers`, `get_server`, `list_servers` and `get_stats`.
+
+**How often does it check the registry?**
+The daemon polls every 5 minutes by default (`MCP_WATCH_REGISTRY_POLL_INTERVAL`, minimum 30 seconds). `mcp-notify-cli watch` polls every minute by default (`--interval`).
+
+**Is there a package on npm or PyPI?**
+No. It is a Go project: install the binaries with `go install`, or build the Docker image from the Dockerfile. There is no prebuilt container image or release archive yet.
+
 ## 📖 Documentation
 
 | Document | Description |
@@ -480,7 +506,7 @@ make generate
 
 ## 📄 License
 
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
+All rights reserved. The source is public for reading, but the [LICENSE](LICENSE) file grants no permission to use, copy, modify or distribute it without the owner's written permission.
 
 ## 🙏 Acknowledgments
 
@@ -509,7 +535,7 @@ This project is licensed under the MIT License - see the [LICENSE](LICENSE) file
 
 ## 🌐 Live HTTP Deployment
 
-**MCP Notify** is deployed and accessible over HTTP via [MCP Streamable HTTP](https://modelcontextprotocol.io/specification/2025-03-26/basic/transports#streamable-http) transport — no local installation required.
+**MCP Notify** is deployed and accessible over HTTP via [MCP Streamable HTTP](https://modelcontextprotocol.io/specification/2025-03-26/basic/transports#streamable-http) transport, no local installation required.
 
 **Endpoint:**
 ```
@@ -518,7 +544,7 @@ https://modelcontextprotocol.name/mcp/mcp-notify
 
 ### Connect from any MCP Client
 
-Add to your MCP client configuration (Claude Desktop, Cursor, SperaxOS, etc.):
+This hosted gateway is run by modelcontextprotocol.name and exposes a smaller two-tool surface than the four-tool stdio server in this repository. Add it to your MCP client configuration (Claude Desktop, Cursor, SperaxOS, etc.):
 
 ```json
 {
@@ -565,9 +591,9 @@ curl -X POST https://modelcontextprotocol.name/mcp/mcp-notify \
 ### Also Available On
 
 - **[GitHub](https://github.com/nirholas/mcp-notify)** - Source code, releases, and issue tracker
-- **All 27 MCP servers** — See the full catalog at [modelcontextprotocol.name](https://modelcontextprotocol.name)
+- **All 27 MCP servers**: see the full catalog at [modelcontextprotocol.name](https://modelcontextprotocol.name)
 
-> Powered by [modelcontextprotocol.name](https://modelcontextprotocol.name) — the open MCP HTTP gateway
+> Powered by [modelcontextprotocol.name](https://modelcontextprotocol.name), the open MCP HTTP gateway
 
 ## Documentation
 
