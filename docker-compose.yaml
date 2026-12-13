@@ -74,7 +74,7 @@ services:
 
   # Optional: Prometheus for metrics
   prometheus:
-    image: prom/prometheus:v2.48.0
+    image: prom/prometheus:v3.16.0
     container_name: mcp-prometheus
     restart: unless-stopped
     ports:
