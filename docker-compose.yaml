@@ -93,7 +93,7 @@ services:
 
   # Optional: Grafana for dashboards
   grafana:
-    image: grafana/grafana:10.2.2
+    image: grafana/grafana:13.4.0
     container_name: mcp-grafana
     restart: unless-stopped
     ports:
