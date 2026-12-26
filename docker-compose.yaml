@@ -36,7 +36,7 @@ services:
       - mcp-network
 
   postgres:
-    image: postgres:15-alpine
+    image: postgres:19-alpine
     container_name: mcp-postgres
     restart: unless-stopped
     environment:
